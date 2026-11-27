@@ -5,33 +5,136 @@ repository. It uses a Vue + TypeScript frontend and a small Rust/Tauri shell.
 AskOrAct's Python API remains the source of agent policy and runtime behavior;
 Go is deferred until a separate service responsibility is established.
 
-This repository currently contains only the generated application shell. It
-does not connect to a backend, process patient information, or provide clinical
-decision support.
+The primary screen is a fixed-height conversation workspace: the live transcript
+fills the left side, while push-to-talk and the Feedback, Review, and Workflow
+tools stay together on the right. The page itself does not scroll; long
+conversation and tool content scroll inside their panels. Use synthetic,
+non-sensitive demo text only. This prototype is not clinical decision support
+and does not control a robot.
 
 ## Development
 
-Install the JavaScript dependencies:
+Install the JavaScript dependencies from this directory:
 
-```powershell
+```sh
 npm install
 ```
 
-Run the frontend in a browser:
+Run the desktop app and its Vue/Vite development server together:
 
-```powershell
+```sh
+./commands
+```
+
+The launcher reuses a healthy local feedback API or starts it from the
+repository's backend environment, then starts Tauri and Vite on port 1420.
+When the desktop process exits, it stops only a backend it started and removes
+the development-only Rust build cache; it does not remove release installers.
+Open
+<http://localhost:1420> in a browser as well if you want to view the same
+frontend there. Do not start a second Vite server on port 1420 at the same time.
+
+To run only the frontend in a browser, use:
+
+```sh
 npm run dev
 ```
 
-Run the native desktop app:
+Alternatively, run the desktop app directly with:
 
-```powershell
+```sh
 npm run tauri dev
 ```
 
-Native builds require the Tauri Windows prerequisites, including Rust and the
-Microsoft C++ build tools. The machine used to create this repository does not
-currently have Rust/Cargo on `PATH`.
+Native builds require Rust/Cargo and the platform's Tauri prerequisites.
+To build a release installer, run `./commands-build`. The script keeps the
+installer available while you install and close the app; press Enter in that
+terminal to remove the generated Tauri and frontend build outputs. If you stop
+before confirming, the installer remains available. The Whisper model and
+other per-user app data are outside these build directories and are not removed.
+
+## Backend, Qwen feedback, and database
+
+The desktop uses synthetic content. Local push-to-talk transcription runs
+through Whisper.cpp; raw audio stays on-device and is not saved. Qwen feedback
+is optional: the user must confirm the transcript contains no patient or other
+sensitive information and then request feedback. Only transcript text is sent
+to the configured Qwen endpoint. Do not assume provider retention/training
+terms; use synthetic demo content only.
+
+The local Whisper model is downloaded only after selecting **Download local
+model** in the desktop app. The voice panel shows download percentage and a
+progress bar; the app verifies the expected file size and SHA-256 checksum
+before marking the model ready. Keep the app open until installation finishes.
+If it fails, the panel offers a retry. On macOS, the verified model is kept at
+`~/Library/Application Support/com.askoract.desktop/ggml-tiny.bin`; other
+platforms use the app's per-user application-data directory. The model is not
+stored in the Git repository. If it is absent on another computer, the same
+download control installs it there.
+
+The Qwen URL/key and `DATABASE_URL` belong to the Python backend, never the
+packaged Vue/Tauri client. For local development:
+
+1. Copy `.env.example` to `.env` and set `QWEN_API_URL`, `QWEN_API_KEY`, and
+   (if needed) `QWEN_MODEL` (`qwen3.8-max` is the default). Keep `.env`
+   private; never paste secret values into source files or logs.
+2. From the repository root, install the backend extras in a virtual
+   environment: `python3 -m venv .venv && .venv/bin/python -m pip install -e '.[api,database]'`.
+3. Run `sh desktop/commands`. It starts the local API if one is not already
+   responding. To run only the API, use `sh desktop/commands-backend` in a
+   separate terminal.
+4. To apply the additive, metadata-only PostgreSQL schema, run
+   `sh desktop/commands-backend --migrate`. The migration is not automatic.
+
+The development API binds to `127.0.0.1:8765`; do not expose this unauthenticated
+demo endpoint publicly. PostgreSQL stores only fixed workflow states and
+allowlisted error codes—never transcript text, audio, or feedback. The desktop
+`.gitignore` excludes `.env` and `.env.*` except `.env.example`.
+
+### Inspecting the PostgreSQL metadata tables
+
+After applying the migration, the `askoract` schema contains three tables:
+
+- `schema_migrations` records which migration has been applied.
+- `workflow_sessions` stores session ID, kind, status, and start/end timestamps.
+- `workflow_events` stores event type, status, error code, and occurrence time.
+
+These are metadata-only tables. They contain no transcript, audio, feedback,
+patient-content, or credentials fields.
+
+Run the commands below from a shell where `DATABASE_URL` is securely available.
+`psql` does not automatically load `desktop/.env`; do not paste or print the
+connection string in a terminal transcript.
+
+```sh
+# List the tables in the AskOrAct schema.
+psql "$DATABASE_URL" -c '\dt askoract.*'
+
+# Inspect each table's columns, indexes, and constraints.
+psql "$DATABASE_URL" -c '\d+ askoract.schema_migrations'
+psql "$DATABASE_URL" -c '\d+ askoract.workflow_sessions'
+psql "$DATABASE_URL" -c '\d+ askoract.workflow_events'
+
+# See which migration versions are applied.
+psql "$DATABASE_URL" -c \
+  'SELECT version, applied_at FROM askoract.schema_migrations ORDER BY applied_at;'
+
+# View recent sessions.
+psql "$DATABASE_URL" -c \
+  'SELECT session_id, session_kind, status, started_at, ended_at
+   FROM askoract.workflow_sessions
+   ORDER BY started_at DESC LIMIT 50;'
+
+# View recent events; error_code is an allowlisted code, not free text.
+psql "$DATABASE_URL" -c \
+  'SELECT event_id, session_id, event_type, status, error_code, occurred_at
+   FROM askoract.workflow_events
+   ORDER BY occurred_at DESC LIMIT 100;'
+```
+
+If `\dt` reports no tables, verify that `DATABASE_URL` points to the intended
+database and rerun the documented migration command. The app does not migrate
+the database automatically.
 
 ## Repository boundary
 

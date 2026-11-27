@@ -1,0 +1,20 @@
+#!/bin/sh
+set -eu
+
+cd "$(dirname "$0")"
+export CARGO_TARGET_DIR="$PWD/src-tauri/target"
+npm run tauri build
+
+printf '\n%s\n' "Build output files:"
+if [ -d src-tauri/target/release/bundle ]; then
+  find src-tauri/target/release/bundle -maxdepth 3 -type f \
+    \( -name '*.dmg' -o -name '*.msi' -o -name '*.exe' -o -name '*.app.tar.gz' \) \
+    -print
+fi
+
+printf '\n%s\n' "Install the app, then close it. Press Enter to remove generated build outputs; Ctrl+C keeps them for later."
+IFS= read -r _
+
+cargo clean --manifest-path src-tauri/Cargo.toml
+rm -rf dist
+printf '%s\n' "Generated Tauri and frontend build outputs cleaned."

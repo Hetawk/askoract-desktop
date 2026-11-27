@@ -1,6 +1,7 @@
 # AskOrAct Desktop project brief
 
-**Status:** early development; initial shell only
+**Status:** early development; synthetic review UI, local transcription, and
+optional demo feedback are implemented
 
 **Last updated:** 2026-11-27
 
@@ -30,12 +31,19 @@ does not replace those requirements or claim that they are met.
 - **First workflow:** recommendation review at a 1280×800 desktop viewport,
   selected by the project owner on 2026-11-27. The exact user journey still
   needs a design brief.
-- **Requested visible areas:** AskOrAct recommendation/evidence, voice status
-  and transcript, robot speaking/motion status, and a live workflow feedback
-  panel. Their hierarchy and interactions will be planned before implementation.
-- **Prototype behavior:** mock-first. Use synthetic content, simulated voice
-  states, a visual-only mascot speaking animation, and a non-PHI feedback trail.
-  Do not capture/play audio or send robot commands. See
+- **Requested visible areas:** a viewport-filling live conversation and
+  transcript as the primary workspace, with larger readable text; push-to-talk
+  controls and tabbed feedback, review, and workflow tools remain grouped in a
+  right-hand panel. The page itself stays fixed-height, with overflow contained
+  within transcript/tool panels. Robot speaking or motion is not shown as
+  telemetry; only the local voice state and explicit system-voice playback are
+  represented.
+- **Prototype behavior:** synthetic content and human-controlled push-to-talk.
+  Whisper.cpp transcribes locally; audio is held in memory only. Transcript
+  text remains in UI memory and is never persisted. The local model download
+  reports percentage progress and is verified before use. Optional Qwen
+  feedback is disabled until a user confirms the text is synthetic/non-sensitive
+  and explicitly requests feedback. See
   [`ADR-0002`](./decisions/ADR-0002-recommendation-review-prototype.md).
 - **Brand asset:** use the project owner's intended robot mascot,
   [`logo_futuristic-robot-doctor-ui-assistant.png`](../src/assets/logo_futuristic-robot-doctor-ui-assistant.png).
@@ -94,14 +102,25 @@ compliance.
 | AskOrAct Python API/runtime | Policy, evidence, recommendations, and evaluation |
 | Go | Deferred until a separate, justified service responsibility exists |
 
+The Python API reads and writes run artifacts beneath a configured `runs_root`
+and can store allowlisted workflow metadata in PostgreSQL. The desktop calls
+the loopback-only API; it never connects to PostgreSQL. The optional Qwen API
+URL/key are consumed only by the Python backend process, never by Vue/Tauri.
+The local development launcher reads approved variables from the ignored
+desktop `.env`; production deployments must configure secrets in the backend
+environment and must not expose the unauthenticated demo API publicly.
+
 The app lives at `py/askoract/desktop/` as a nested Git repository. The parent
 Askoract Git repository ignores it; the desktop repository owns its code,
 dependencies, and release history. See
 [`ADR-0001-desktop-stack-and-repository.md`](./decisions/ADR-0001-desktop-stack-and-repository.md).
 
-The starter shell has no API integration, authentication, persistence, or
-patient-data handling. Define and document the API contract, authorization,
-audit, data-retention, and failure behavior before adding integration.
+The demo API supports feedback only for synthetic, non-sensitive text. It
+does not persist feedback requests or transcripts. The metadata schema stores
+only fixed workflow status and error codes; it has no transcript, audio,
+free-text, or patient-data columns. The API binds to loopback by default.
+Provider retention/training terms have not been independently verified, so
+never send patient information or other sensitive content to Qwen.
 
 The parent `src/robot/` contract currently supports typed display, speak, and
 escalate notifications through an in-memory stub only. It has no hardware I/O,
@@ -111,39 +130,69 @@ not imply the physical robot is moving.
 
 ## Current state and blockers
 
-- Tauri v2/Vue/TypeScript scaffold and a static development landing screen exist.
-- The first planned screen is recommendation review; voice/robot visibility and
-  workflow feedback are requirements for its design, not implemented features.
-- The parent AskOrAct repo was fast-forwarded through `de617c7`; it now contains
-  the requested `logo_futuristic-robot-doctor-ui-assistant.png` and the related
+- The fixed-height conversation screen places the large live transcript on the
+  left and push-to-talk plus Feedback, Review, and Workflow tabs on the right.
+  Recommendation/evidence and workflow details are available in their
+  respective tabs; Review and Workflow cards stack vertically to remain
+  legible in the tools panel.
+- Push-to-talk uses local Whisper.cpp transcription; raw audio is not uploaded
+  or written to disk. The transcript exists in app memory for the session.
+- The ~74 MiB Whisper model is downloaded only on request, with visible
+  percentage progress and size/SHA-256 verification before it is marked ready.
+- Qwen feedback sends only transcript text after an explicit non-sensitive demo
+  confirmation and a separate request. It is not stored by the app/database.
+  The Qwen API key and URL stay in the Python backend environment.
+- The feedback panel shows local API status and supports a user-triggered
+  connection retry. Feedback remains associated with the submitted transcript
+  snapshot if more words arrive while a request is pending; the user does not
+  need to repeat the transcript to receive that response.
+- The development launcher starts or reuses the loopback API and cleans only
+  its development Rust build cache after exit. Release installers are retained
+  until the user installs and closes the app, then cleaned on confirmation.
+- Feedback can be spoken only after a separate user click using the system
+  voice when supported; speech playback is not automatic and is not generated
+  by Whisper.cpp.
+- The mascot is not robot telemetry and does not indicate physical movement.
+- The screen remains demo-only: it uses synthetic content, not real patient
+  information or live recommendations. The local API integration is limited
+  to explicitly requested Qwen communication feedback.
+- The parent AskOrAct repo contains the requested
+  `logo_futuristic-robot-doctor-ui-assistant.png` and the related
   `futuristic-robot-doctor-ui-assistant.png` design reference. The mascot was
   copied to `src/assets/` and the reference to `docs/references/` in this
   nested desktop repo; both copies were SHA-256 verified.
-- The nested desktop repository uses `main`, with `origin/main` pointing to the
-  initial scaffold commit `817a0d0`; the older `origin/master` LICENSE history
-  remains.
+- The nested desktop repository uses `main`; `origin/main` includes the
+  mascot icon update and tracked Rust `Cargo.lock`.
 - All requested Tauri PNG, Windows ICO/tile, and macOS ICNS variants now use
-  the mascot; native rendering on target operating systems remains unverified.
-- npm dependencies are installed and recorded in `package-lock.json`.
-  `npm run build` passed, including `vue-tsc --noEmit` and the Vite production
-  build.
-- Rust/Cargo are unavailable on the current machine, so the native desktop
-  application has not been built or launched.
-- The starter screen rendered in the Vite browser preview. It has not yet been
-  rendered in the native window and is not the planned recommendation-review
-  screen. A static text-contrast check passed for sampled colors; this is not a
-  full accessibility review.
+  the mascot; the macOS app and DMG build successfully, while native visual
+  rendering on target operating systems still needs review.
+- Frontend type-check and production build pass; all nine focused Vitest tests
+  pass. The recorded browser flow for the conversation layout and right-side
+  tabs passed, and standalone runtime validation passed all four assertions.
+- Native Rust tests pass (6/6). Actual microphone capture/model download and
+  Tauri WebView speech playback still need hands-on macOS verification.
+- Backend feedback/metadata tests pass (19/19); FastAPI health, local CORS, and
+  fail-closed consent checks were smoke-tested without calling Qwen.
+- PostgreSQL migration `001_workflow_sessions` is applied and verified. Only
+  the metadata tables/status codes exist; there are no transcript/audio/
+  patient-content columns.
+- The Python API stores run outputs in `runs_root` and can persist only
+  allowlisted run metadata to the optional PostgreSQL schema. Voice transcripts
+  and Qwen feedback are never written to PostgreSQL. The desktop `.gitignore`
+  ignores `.env` and `.env.*` while allowing `.env.example`.
 
 Update this section when blockers are resolved or the implementation state
 changes. Do not describe an unrun build or unseen screen as verified.
 
 ## Open decisions
 
-1. What exact recommendation-review journey and user role should the first
-   screen support?
+1. Which clinician role and exact workflow should be represented when moving
+   beyond this synthetic recommendation-review demo?
 2. Which workstation resolutions and Windows versions must be supported
    beyond the 1280×800 design baseline?
-3. How will voice consent, recording, transcript retention, and playback work?
+3. What consent, retention, authentication, and provider-contract controls are
+   required before using voice or external Qwen services with anything other
+   than synthetic demo content?
 4. Which robot controller/telemetry contract provides truthful speaking and
    movement status, if physical movement is ever in scope? The current
    AskOrAct robot stub does not provide telemetry.

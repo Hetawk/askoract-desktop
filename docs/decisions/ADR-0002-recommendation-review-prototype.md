@@ -15,8 +15,9 @@ contracts are not yet ready.
 
 - Use synthetic case/recommendation content and mocked workflow events for the
   first visual prototype.
-- Show simulated voice states and a readable transcript/caption. Do not access
-  the microphone, record audio, or play generated speech in this prototype.
+- The initial visual prototype used simulated voice states and did not access
+  the microphone or play speech. The implementation update below supersedes
+  that initial-only behavior for the local demo.
 - Use the supplied robot mascot as visual identity. A simulated speaking
   animation may illustrate interface state only; it must not be presented as
   actual physical robot movement.
@@ -36,3 +37,22 @@ contracts are not yet ready.
   failure states, and safety review. The current parent AskOrAct robot client
   is an in-memory notification stub with no telemetry or hardware I/O.
 - This prototype is not a clinical workflow or clinical-readiness test.
+
+## Implementation update — 2026-11-27
+
+- Push-to-talk capture uses local Whisper.cpp. Audio is processed in memory,
+  kept out of files and server requests, and cleared when the session ends.
+- Transcript text remains in app memory. It is sent to the configured Qwen
+  endpoint only after an explicit confirmation that the demo text is synthetic
+  and non-sensitive and a separate feedback request. No transcript or
+  feedback is persisted by the API or PostgreSQL.
+- The Qwen API URL, key, and model (`qwen3.8-max`) are backend-side settings.
+  The development launcher reads them from the ignored desktop `.env`; the API
+  binds to loopback. Do not expose this unauthenticated demo API publicly.
+- Feedback is communication-oriented demo output, not medical advice or a
+  clinical decision. Provider retention/training terms are not assumed.
+- Optional spoken playback uses the operating system's system voice only when
+  the user clicks “Speak feedback”; it is not automatic. Whisper.cpp is not a
+  text-to-speech engine.
+- The optional PostgreSQL schema is limited to fixed workflow metadata and
+  allowlisted error codes. It has no transcript, audio, or free-text columns.

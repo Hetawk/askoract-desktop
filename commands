@@ -1,0 +1,66 @@
+#!/bin/sh
+set -eu
+
+cd "$(dirname "$0")"
+
+backend_pid=
+app_started=false
+export CARGO_TARGET_DIR="$PWD/src-tauri/target/dev"
+
+api_is_ready() {
+  response=$(curl --silent --fail --max-time 1 http://127.0.0.1:8765/health 2>/dev/null) || return 1
+  printf '%s' "$response" | grep -Eq '"ok"[[:space:]]*:[[:space:]]*true' &&
+    printf '%s' "$response" | grep -Eq '"clinical_readiness"[[:space:]]*:[[:space:]]*false'
+}
+
+cleanup() {
+  status=$?
+  trap - EXIT
+
+  if [ -n "$backend_pid" ]; then
+    if kill -0 "$backend_pid" 2>/dev/null; then
+      kill "$backend_pid" 2>/dev/null || true
+    fi
+    wait "$backend_pid" 2>/dev/null || true
+  fi
+
+  if [ "$app_started" = true ]; then
+    if ! cargo clean --manifest-path src-tauri/Cargo.toml; then
+      printf '%s\n' "Could not clean the generated Tauri build cache." >&2
+      [ "$status" -ne 0 ] || status=1
+    fi
+  fi
+
+  exit "$status"
+}
+
+trap cleanup EXIT
+
+if api_is_ready; then
+  printf '%s\n' "Reusing the local AskOrAct feedback API."
+else
+  printf '%s\n' "Starting the local AskOrAct feedback API..."
+  PYTHONDONTWRITEBYTECODE=1 sh ./commands-backend &
+  backend_pid=$!
+  attempts=0
+  while [ "$attempts" -lt 30 ]; do
+    if api_is_ready; then
+      break
+    fi
+    if ! kill -0 "$backend_pid" 2>/dev/null; then
+      wait "$backend_pid" 2>/dev/null || true
+      backend_pid=
+      printf '%s\n' "The feedback API stopped before becoming ready." >&2
+      exit 1
+    fi
+    attempts=$((attempts + 1))
+    sleep 1
+  done
+  if ! api_is_ready; then
+    printf '%s\n' "The feedback API did not become ready within 30 seconds." >&2
+    exit 1
+  fi
+fi
+
+app_started=true
+npm run tauri dev

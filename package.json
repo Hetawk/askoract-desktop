@@ -7,19 +7,23 @@
     "dev": "vite",
     "build": "npm run typecheck && vite build",
     "typecheck": "vue-tsc --noEmit",
+    "test": "vitest run src",
     "preview": "vite preview",
     "tauri": "tauri"
   },
   "dependencies": {
-    "vue": "^3.5.13",
-    "@tauri-apps/api": "^2"
+    "@tauri-apps/api": "^2",
+    "vue": "^3.5.13"
   },
   "devDependencies": {
+    "@tauri-apps/cli": "^2",
     "@types/node": "^22.0.0",
     "@vitejs/plugin-vue": "^6.0.7",
+    "@vue/test-utils": "^2.6.0",
+    "jsdom": "^29.1.1",
     "typescript": "~6.0.3",
     "vite": "^8.0.16",
-    "vue-tsc": "^3.3.5",
-    "@tauri-apps/cli": "^2"
+    "vitest": "^4.1.12",
+    "vue-tsc": "^3.3.5"
   }
 }

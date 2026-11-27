@@ -1,203 +1,330 @@
+<script setup lang="ts">
+import { computed, onMounted, onUnmounted, ref } from "vue";
+import ReviewPanels from "./components/ReviewPanels.vue";
+import QwenFeedbackPanel from "./components/QwenFeedbackPanel.vue";
+import TopBar from "./components/TopBar.vue";
+import TranscriptPanel from "./components/TranscriptPanel.vue";
+import VoicePanel from "./components/VoicePanel.vue";
+import WorkflowSidebar from "./components/WorkflowSidebar.vue";
+import {
+  hasLocalWhisperModel,
+  installLocalWhisperModel,
+  startVoiceCapture,
+  stopVoiceCapture,
+  subscribeToVoiceUpdates,
+} from "./services/voice";
+import { checkDemoApi, requestDemoFeedback } from "./services/feedback";
+import type { TranscriptEntry, VoiceSessionState, VoiceUpdate } from "./types/voice";
+
+const state = ref<VoiceSessionState>("idle");
+const errorMessage = ref("");
+const transcript = ref<TranscriptEntry[]>([]);
+const transcriptText = computed(() =>
+  transcript.value.map((entry) => entry.text).join("\n").trim(),
+);
+const feedback = ref("");
+const feedbackModel = ref("");
+const feedbackTranscript = ref("");
+const feedbackLoading = ref(false);
+const feedbackError = ref("");
+const apiStatus = ref<"checking" | "connected" | "disconnected">("checking");
+const assistantSpeaking = ref(false);
+const activePanel = ref<"feedback" | "review" | "workflow">("feedback");
+const modelDownloadProgress = ref<number | null>(null);
+const modelInstalled = ref(false);
+const modelInstallFailed = ref(false);
+let unlisten: (() => void) | undefined;
+let nextEntryId = 0;
+let apiCheckRequestId = 0;
+
+const feedbackMatchesTranscript = computed(
+  () => feedbackTranscript.value === transcriptText.value,
+);
+
+function handleVoiceUpdate(update: VoiceUpdate) {
+  state.value = update.state;
+  if (update.progress !== undefined && update.state === "installing_model") {
+    modelDownloadProgress.value = update.progress;
+  }
+  if (update.text?.trim()) {
+    stopSpeaking();
+    if (!feedbackLoading.value) {
+      feedbackError.value = "";
+    }
+    transcript.value.push({
+      id: `segment-${++nextEntryId}`,
+      text: update.text.trim(),
+    });
+  }
+  if (update.state === "error") {
+    errorMessage.value =
+      update.errorCode === "microphone_permission_denied"
+        ? "Microphone permission was denied. Allow AskOrAct Desktop in macOS System Settings."
+        : update.errorCode === "model_missing"
+          ? "The verified local Whisper model is not installed."
+          : "Voice capture stopped. Check microphone permission and local model setup.";
+  }
+}
+
+async function refreshApiStatus() {
+  const requestId = ++apiCheckRequestId;
+  apiStatus.value = "checking";
+  const connected = await checkDemoApi();
+  if (requestId === apiCheckRequestId) {
+    apiStatus.value = connected ? "connected" : "disconnected";
+  }
+}
+
+onMounted(async () => {
+  void refreshApiStatus();
+  try {
+    unlisten = await subscribeToVoiceUpdates(handleVoiceUpdate);
+    if (unlisten) {
+      state.value = "checking_model";
+      modelInstalled.value = await hasLocalWhisperModel();
+      state.value = modelInstalled.value ? "idle" : "model_missing";
+    }
+  } catch {
+    state.value = "error";
+    errorMessage.value = "Could not connect to the local voice service.";
+  }
+});
+
+onUnmounted(() => {
+  unlisten?.();
+  stopSpeaking();
+});
+
+async function startListening() {
+  stopSpeaking();
+  state.value = "requesting";
+  errorMessage.value = "";
+  try {
+    await startVoiceCapture();
+  } catch {
+    state.value = "error";
+    errorMessage.value =
+      "Local voice is available in the desktop app after the Whisper model is installed and microphone access is allowed.";
+  }
+}
+
+async function installModel() {
+  state.value = "installing_model";
+  modelDownloadProgress.value = 0;
+  modelInstallFailed.value = false;
+  errorMessage.value = "";
+  try {
+    await installLocalWhisperModel();
+    modelDownloadProgress.value = 100;
+    modelInstalled.value = true;
+    state.value = "idle";
+  } catch {
+    state.value = "error";
+    modelInstallFailed.value = true;
+    errorMessage.value =
+      "The local model could not be installed. Check your network connection and available disk space.";
+  }
+}
+
+async function stopListening() {
+  state.value = "transcribing";
+  try {
+    await stopVoiceCapture();
+  } catch {
+    state.value = "error";
+    errorMessage.value = "The local voice session could not be stopped cleanly.";
+  }
+}
+
+async function getFeedback() {
+  if (feedbackLoading.value) {
+    return;
+  }
+  const text = transcriptText.value;
+  if (!text) {
+    feedbackError.value = "Add synthetic demo transcript text before requesting feedback.";
+    return;
+  }
+
+  feedbackLoading.value = true;
+  feedbackTranscript.value = text;
+  feedback.value = "";
+  feedbackModel.value = "";
+  feedbackError.value = "";
+  try {
+    const result = await requestDemoFeedback(text);
+    feedback.value = result.feedback;
+    feedbackModel.value = result.model;
+  } catch (error) {
+    feedbackError.value =
+      error instanceof Error ? error.message : "Qwen feedback could not be generated.";
+    void refreshApiStatus();
+  } finally {
+    feedbackLoading.value = false;
+  }
+}
+
+function speakFeedback(text: string) {
+  if ("speechSynthesis" in window && typeof SpeechSynthesisUtterance !== "undefined") {
+    window.speechSynthesis.cancel();
+    const utterance = new SpeechSynthesisUtterance(text);
+    utterance.lang = navigator.language || "en-US";
+    utterance.onstart = () => {
+      assistantSpeaking.value = true;
+    };
+    utterance.onend = () => {
+      assistantSpeaking.value = false;
+    };
+    utterance.onerror = () => {
+      assistantSpeaking.value = false;
+      feedbackError.value = "The system voice could not play this feedback.";
+    };
+    window.speechSynthesis.speak(utterance);
+    return;
+  }
+  feedbackError.value = "System voice playback is unavailable in this app runtime.";
+}
+
+function stopSpeaking() {
+  if (typeof window !== "undefined" && "speechSynthesis" in window) {
+    window.speechSynthesis.cancel();
+  }
+  assistantSpeaking.value = false;
+}
+</script>
+
 <template>
-  <div class="app-shell">
-    <header class="topbar">
-      <div class="brand">
-        <span class="brand-mark" aria-hidden="true">A</span>
-        <span>AskOrAct <span class="brand-product">Desktop</span></span>
-      </div>
-      <span class="environment-tag">Development</span>
-    </header>
+  <div class="flex h-dvh min-h-0 flex-col overflow-hidden bg-slate-50 text-slate-900">
+    <TopBar :api-status="apiStatus" />
 
-    <main class="content">
-      <section class="welcome" aria-labelledby="welcome-title">
-        <p class="eyebrow">Research workspace</p>
-        <h1 id="welcome-title">A careful interface for AskOrAct.</h1>
-        <p class="intro">
-          This desktop shell will connect to the existing Python API when its
-          client contract is ready. Agent policy stays in the AskOrAct runtime.
-        </p>
-
-        <div class="status-panel" role="status">
-          <span class="status-indicator" aria-hidden="true"></span>
-          <div>
-            <h2>Backend not connected</h2>
-            <p>No API requests are made by this starter shell.</p>
-          </div>
+    <main class="mx-auto flex min-h-0 w-full max-w-[90rem] flex-1 flex-col gap-3 overflow-hidden px-4 py-3 sm:px-6 lg:px-8">
+      <div class="flex shrink-0 items-center justify-between gap-3">
+        <div>
+          <p class="mb-0 text-[0.65rem] font-bold uppercase tracking-[0.12em] text-cyan-800">
+            Human-supervised demo
+          </p>
+          <h1 class="mb-0 text-xl font-extrabold tracking-tight text-slate-950 sm:text-2xl">
+            Conversation
+          </h1>
+          <p class="mb-0 hidden text-xs text-slate-600 sm:block">
+            Speak, review the live transcript, and choose the next step.
+          </p>
         </div>
-      </section>
+        <div class="shrink-0 rounded-lg border border-slate-200 bg-white px-3 py-2 text-right">
+          <span class="block text-[0.65rem] text-slate-500">Synthetic demo case</span>
+          <strong class="text-sm text-slate-800">DEMO-014</strong>
+        </div>
+      </div>
 
-      <footer class="safety-note">
-        <strong>Development only</strong>
-        <span>
-          No patient data or clinical actions. Recommendations must never be
-          treated as execution.
-        </span>
+      <div class="grid min-h-0 flex-1 gap-3 md:grid-cols-[minmax(0,1.9fr)_minmax(18rem,0.8fr)]">
+        <TranscriptPanel
+          :entries="transcript"
+          :state="state"
+          :feedback="feedback"
+          :feedback-model="feedbackModel"
+          :feedback-loading="feedbackLoading"
+          :feedback-matches-transcript="feedbackMatchesTranscript"
+          :assistant-speaking="assistantSpeaking"
+          @speak="speakFeedback"
+          @stop-speaking="stopSpeaking"
+        />
+
+        <aside class="flex min-h-0 min-w-0 flex-col gap-3 overflow-hidden" aria-label="Conversation controls and tools">
+          <VoicePanel
+            :state="state"
+            :error-message="errorMessage"
+            :assistant-speaking="assistantSpeaking"
+            :model-progress="modelDownloadProgress"
+            :model-installed="modelInstalled"
+            :model-install-failed="modelInstallFailed"
+            @install="installModel"
+            @start="startListening"
+            @stop="stopListening"
+          />
+
+          <nav
+            class="flex shrink-0 gap-1 rounded-xl border border-slate-200 bg-white p-1"
+            role="tablist"
+            aria-label="Conversation tools"
+          >
+            <button
+              id="feedback-tab"
+              class="min-h-10 flex-1 rounded-lg px-2 text-xs font-bold transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-cyan-800"
+              :class="activePanel === 'feedback' ? 'bg-cyan-900 text-white' : 'text-slate-600 hover:bg-slate-100'"
+              type="button"
+              role="tab"
+              :aria-selected="activePanel === 'feedback'"
+              aria-controls="feedback-panel"
+              @click="activePanel = 'feedback'"
+            >
+              Feedback
+            </button>
+            <button
+              id="review-tab"
+              class="min-h-10 flex-1 rounded-lg px-2 text-xs font-bold transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-cyan-800"
+              :class="activePanel === 'review' ? 'bg-cyan-900 text-white' : 'text-slate-600 hover:bg-slate-100'"
+              type="button"
+              role="tab"
+              :aria-selected="activePanel === 'review'"
+              aria-controls="review-panel"
+              @click="activePanel = 'review'"
+            >
+              Review
+            </button>
+            <button
+              id="workflow-tab"
+              class="min-h-10 flex-1 rounded-lg px-2 text-xs font-bold transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-cyan-800"
+              :class="activePanel === 'workflow' ? 'bg-cyan-900 text-white' : 'text-slate-600 hover:bg-slate-100'"
+              type="button"
+              role="tab"
+              :aria-selected="activePanel === 'workflow'"
+              aria-controls="workflow-panel"
+              @click="activePanel = 'workflow'"
+            >
+              Workflow
+            </button>
+          </nav>
+
+          <div
+            v-if="activePanel === 'feedback'"
+            id="feedback-panel"
+            class="min-h-0 flex-1 overflow-y-auto"
+            role="tabpanel"
+            aria-labelledby="feedback-tab"
+          >
+          <QwenFeedbackPanel
+            :transcript="transcriptText"
+            :loading="feedbackLoading"
+            :error-message="feedbackError"
+            :api-status="apiStatus"
+            @request="getFeedback"
+            @check-connection="refreshApiStatus"
+          />
+          </div>
+          <div
+            v-else-if="activePanel === 'review'"
+            id="review-panel"
+            class="min-h-0 flex-1 overflow-y-auto"
+            role="tabpanel"
+            aria-labelledby="review-tab"
+          >
+          <ReviewPanels />
+          </div>
+          <div
+            v-else
+            id="workflow-panel"
+            class="min-h-0 flex-1 overflow-y-auto"
+            role="tabpanel"
+            aria-labelledby="workflow-tab"
+          >
+          <WorkflowSidebar />
+          </div>
+        </aside>
+      </div>
+
+      <footer class="shrink-0 border-t border-slate-200 pt-2 text-[0.68rem] leading-4 text-slate-600">
+        Synthetic demo only · Audio stays on this device · Transcript text is sent to Qwen only after explicit confirmation and request · No actions or robot controls are connected.
       </footer>
     </main>
   </div>
 </template>
-
-<style>
-:root {
-  font-family:
-    Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI",
-    sans-serif;
-  font-size: 16px;
-  line-height: 24px;
-  font-weight: 400;
-  color: #17212b;
-  background: #f5f7fa;
-}
-
-* {
-  box-sizing: border-box;
-}
-
-body {
-  min-width: 320px;
-  min-height: 100vh;
-  margin: 0;
-}
-
-.app-shell {
-  min-height: 100vh;
-}
-
-.topbar {
-  height: 68px;
-  padding: 0 6vw;
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  border-bottom: 1px solid #e1e7ed;
-  background: #fff;
-}
-
-.brand {
-  display: inline-flex;
-  align-items: center;
-  gap: 11px;
-  color: inherit;
-  font-weight: 700;
-  text-decoration: inherit;
-}
-
-.brand-mark {
-  width: 30px;
-  height: 30px;
-  display: grid;
-  place-items: center;
-  border-radius: 8px;
-  color: #fff;
-  background: #245c68;
-}
-
-.brand-product {
-  color: #61717d;
-  font-weight: 500;
-}
-
-.environment-tag {
-  padding: 4px 10px;
-  border: 1px solid #d5e0e5;
-  border-radius: 999px;
-  color: #315964;
-  background: #f1f7f8;
-  font-size: 0.78rem;
-  font-weight: 600;
-}
-
-.content {
-  width: min(100% - 48px, 920px);
-  min-height: calc(100vh - 68px);
-  margin: 0 auto;
-  padding: clamp(64px, 12vh, 132px) 0 36px;
-  display: flex;
-  flex-direction: column;
-  justify-content: space-between;
-}
-
-.welcome {
-  max-width: 660px;
-}
-
-.eyebrow {
-  margin: 0 0 18px;
-  color: #286a76;
-  font-size: 0.78rem;
-  font-weight: 700;
-  letter-spacing: 0.1em;
-  text-transform: uppercase;
-}
-
-h1 {
-  max-width: 620px;
-  margin: 0;
-  font-size: clamp(2.25rem, 5vw, 3.8rem);
-  line-height: 1.08;
-  letter-spacing: -0.045em;
-}
-
-.intro {
-  max-width: 590px;
-  margin: 22px 0 36px;
-  color: #586976;
-  font-size: 1.05rem;
-  line-height: 1.7;
-}
-
-.status-panel {
-  display: flex;
-  align-items: flex-start;
-  gap: 14px;
-  padding: 20px 22px;
-  border: 1px solid #dce5e9;
-  border-radius: 10px;
-  background: #fff;
-}
-
-.status-indicator {
-  width: 10px;
-  height: 10px;
-  flex: 0 0 auto;
-  margin-top: 6px;
-  border-radius: 50%;
-  background: #9a6a22;
-}
-
-.status-panel h2 {
-  margin: 0;
-  font-size: 1rem;
-}
-
-.status-panel p {
-  margin: 4px 0 0;
-  color: #61717d;
-  font-size: 0.92rem;
-}
-
-.safety-note {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
-  padding-top: 20px;
-  border-top: 1px solid #dfe5eb;
-  color: #53636e;
-  font-size: 0.86rem;
-}
-
-.safety-note strong {
-  color: #344852;
-}
-
-@media (max-width: 560px) {
-  .topbar {
-    padding: 0 24px;
-  }
-
-  .content {
-    width: calc(100% - 48px);
-    padding-top: 72px;
-  }
-}
-</style>

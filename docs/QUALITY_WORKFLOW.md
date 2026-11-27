@@ -65,9 +65,18 @@ For the recommendation-review screen, include synthetic/mocked coverage for:
 - workflow feedback/progress entries, including timestamps and recoverable
   errors, without patient identifiers or sensitive content.
 
-The first prototype is mock-only: verify that its simulated voice and workflow
-controls never request microphone access, play audio, call a live API, or send
-robot commands.
+The current demo includes explicit push-to-talk, local Whisper.cpp
+transcription, and optional Qwen feedback. Verify that:
+
+- microphone capture starts only after the user presses the control and stops
+  on request; raw audio is not sent to the backend or written to disk;
+- Qwen is called only after the synthetic/non-sensitive confirmation and
+  explicit feedback request, and only transcript text is sent;
+- transcript/feedback data is not persisted, and Qwen credentials never reach
+  Vue/Tauri;
+- system-voice playback is opt-in and starts only after the Speak feedback
+  control is activated;
+- the backend remains loopback-only and no robot commands are sent.
 
 ## Accessibility and safety review
 
