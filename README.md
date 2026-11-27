@@ -44,8 +44,11 @@ presentation and native shell.
 
 Follow [AGENTS.md](AGENTS.md) for the standard implementation, verification,
 accessibility, and handoff workflow. The developer environment already has
-`lean-context`, `design-ui`, `accessibility-review`, and `skill-safe-install`
-installed at the user level; they do not need to be copied into this repo.
+`lean-context`, `design-ui`, `accessibility-review`, `skill-safe-install`,
+`askoract-desktop-workflow`, and `git-identity-push` synced to both Copilot and
+Cursor at the user level. The shared skill sources live in
+[`../../skills/packages/`](../../skills/packages/); sync them with its
+`sync.ps1` rather than copying skills into this app.
 
 Use synthetic or otherwise approved non-sensitive data during development.
 This project is not a medical device and is not approved for clinical use.

@@ -119,17 +119,20 @@ not imply the physical robot is moving.
   `futuristic-robot-doctor-ui-assistant.png` design reference. The mascot was
   copied to `src/assets/` and the reference to `docs/references/` in this
   nested desktop repo; both copies were SHA-256 verified.
-- The nested desktop Git repository is initialized on `main`; no commit or
-  remote has been created.
+- The nested desktop repository uses `main`, with `origin/main` pointing to the
+  initial scaffold commit `817a0d0`; the older `origin/master` LICENSE history
+  remains.
 - All requested Tauri PNG, Windows ICO/tile, and macOS ICNS variants now use
   the mascot; native rendering on target operating systems remains unverified.
-- npm dependencies are not installed: access to `registry.npmjs.org` timed out,
-  and the local npm cache did not contain all required packages.
+- npm dependencies are installed and recorded in `package-lock.json`.
+  `npm run build` passed, including `vue-tsc --noEmit` and the Vite production
+  build.
 - Rust/Cargo are unavailable on the current machine, so the native desktop
   application has not been built or launched.
-- The screen has not yet been rendered in a browser or native window. A static
-  text-contrast check passed for sampled colors; this is not a full accessibility
-  review.
+- The starter screen rendered in the Vite browser preview. It has not yet been
+  rendered in the native window and is not the planned recommendation-review
+  screen. A static text-contrast check passed for sampled colors; this is not a
+  full accessibility review.
 
 Update this section when blockers are resolved or the implementation state
 changes. Do not describe an unrun build or unseen screen as verified.

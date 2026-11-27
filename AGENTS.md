@@ -23,7 +23,7 @@
 Use [`docs/QUALITY_WORKFLOW.md`](docs/QUALITY_WORKFLOW.md) for the full test,
 visual-review, and accessibility checklist. Record accepted architecture choices
 as ADRs under `docs/decisions/`.
-Use `askoract-desktop-workflow` for this app and `git-account-selection` before
+Use `askoract-desktop-workflow` for this app and `git-identity-push` before
 an authorized GitHub commit or push.
 
 If dependencies or tools are unavailable, report the exact blocker; do not
@@ -59,7 +59,7 @@ claim an unrun build, visual review, or accessibility check as passed.
   [`docs/ICON_ASSETS.md`](docs/ICON_ASSETS.md); do not leave scaffold icons in
   the bundle.
 - Before a GitHub commit or push, identify the remote owner and use
-  `git-account-selection` to select and verify the correct `gsu` identity.
+  `git-identity-push` to select and verify the correct `gsu` identity.
   Never commit or push without explicit user authorization.
 - Use `lean-context` to keep work bounded and avoid unnecessary exploration.
 - Use `skill-safe-install` before considering a third-party skill; do not
