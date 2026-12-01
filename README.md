@@ -137,11 +137,11 @@ Pushing `main` runs CI; it does not publish installers. After the versions in
 and checks pass, push a matching version tag to start the release workflow:
 
 ```sh
-git tag v0.1.1
-git push origin v0.1.1
+git tag v0.1.2
+git push origin v0.1.2
 ```
 
-Replace `v0.1.1` with the new version before running those tag commands. The
+Replace `v0.1.2` with the new version before running those tag commands. The
 tagged workflow builds and publishes the installers and signed updater assets.
 
 ### CI and publishing desktop downloads
@@ -150,7 +150,7 @@ Pushes and pull requests to `main` run frontend checks and native Rust tests on
 macOS, Windows, and Linux. Installer publishing is version-tagged so that each
 download has a matching release version: update the versions in `package.json`,
 `src-tauri/tauri.conf.json`, and `src-tauri/Cargo.toml` together, then push a
-matching tag such as `v0.1.1`. The release workflow builds macOS Apple Silicon
+matching tag such as `v0.1.2`. The release workflow builds macOS Apple Silicon
 and Intel DMGs, a Windows x64 installer, and Linux x64 and ARM64 AppImages,
 then publishes them with SHA-256 checksums in this repository's GitHub Release.
 
@@ -174,8 +174,8 @@ The website's Downloads page reads published releases from this repository;
 installer files appear there automatically after the GitHub Release is
 published, without a separate website code change.
 
-The first updater-capable version is `0.1.1`. Users on earlier desktop builds
-must install the `0.1.1` release manually once; later signed releases can be
+The first updater-capable version is `0.1.2`. Users on earlier desktop builds
+must install the `0.1.2` release manually once; later signed releases can be
 checked and installed from inside the app. macOS notarization and Windows
 code-signing are not configured, so operating systems may show first-run
 security warnings.
