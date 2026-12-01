@@ -5,6 +5,8 @@ use tauri::webview::{PermissionKind, PermissionResponse};
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
+        .plugin(tauri_plugin_process::init())
+        .plugin(tauri_plugin_updater::Builder::new().build())
         .manage(voice::VoiceCaptureState::default())
         // Allow Camera/Microphone prompts initiated by explicit UI actions
         // (getUserMedia / push-to-talk). OS privacy toggles still apply.

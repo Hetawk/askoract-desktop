@@ -1,10 +1,13 @@
 <script setup lang="ts">
+import { isTauri } from "@tauri-apps/api/core";
 import { computed, onMounted, onUnmounted, ref, watch } from "vue";
+import type { DownloadEvent, Update } from "@tauri-apps/plugin-updater";
 import CameraPanel from "./components/CameraPanel.vue";
 import ReviewPanels from "./components/ReviewPanels.vue";
 import QwenFeedbackPanel from "./components/QwenFeedbackPanel.vue";
 import TopBar from "./components/TopBar.vue";
 import TranscriptPanel from "./components/TranscriptPanel.vue";
+import UpdateNotice from "./components/UpdateNotice.vue";
 import VoicePanel from "./components/VoicePanel.vue";
 import WorkflowSidebar from "./components/WorkflowSidebar.vue";
 import {
@@ -16,6 +19,7 @@ import {
 } from "./services/voice";
 import { checkDemoApi, requestDemoFeedback } from "./services/feedback";
 import { validateTranscriptDraft } from "./services/transcriptValidation";
+import { checkForDesktopUpdate, installDesktopUpdate } from "./services/updates";
 import type { CameraQualityCue } from "./types/camera";
 import type { TurnPhase } from "./types/interaction";
 import type { TranscriptEntry, VoiceSessionState, VoiceUpdate } from "./types/voice";
@@ -42,7 +46,15 @@ const modelInstalled = ref(false);
 const modelInstallFailed = ref(false);
 const turnComplete = ref(false);
 const cameraQualityCue = ref<CameraQualityCue | null>(null);
+const updateStatus = ref<"hidden" | "available" | "downloading" | "error">("hidden");
+const updateVersion = ref("");
+const updateProgress = ref<number | null>(null);
+const updateErrorMessage = ref("");
 let unlisten: (() => void) | undefined;
+let updateCheckTimer: number | undefined;
+let availableUpdate: Update | null = null;
+let dismissedUpdateVersion = "";
+let checkingForUpdate = false;
 let nextEntryId = 0;
 let apiCheckRequestId = 0;
 
@@ -173,9 +185,99 @@ function onKeydown(event: KeyboardEvent) {
   }
 }
 
+async function checkForAppUpdate() {
+  if (!isTauri() || checkingForUpdate || availableUpdate) {
+    return;
+  }
+  checkingForUpdate = true;
+  try {
+    const update = await checkForDesktopUpdate();
+    if (!update) {
+      updateStatus.value = "hidden";
+      updateErrorMessage.value = "";
+      return;
+    }
+    if (update.version === dismissedUpdateVersion) {
+      await update.close();
+      return;
+    }
+    availableUpdate = update;
+    updateVersion.value = update.version;
+    updateErrorMessage.value = "";
+    updateStatus.value = "available";
+  } catch {
+    updateErrorMessage.value = "Check your internet connection, then retry the update check.";
+    updateStatus.value = "error";
+  } finally {
+    checkingForUpdate = false;
+  }
+}
+
+async function installAvailableUpdate() {
+  if (!availableUpdate) {
+    await checkForAppUpdate();
+    return;
+  }
+  updateStatus.value = "downloading";
+  updateProgress.value = null;
+  updateErrorMessage.value = "";
+  let downloadedBytes = 0;
+  let contentLength: number | undefined;
+  const onProgress = (event: DownloadEvent) => {
+    if (event.event === "Started") {
+      contentLength = event.data.contentLength;
+      downloadedBytes = 0;
+      updateProgress.value = contentLength ? 0 : null;
+    } else if (event.event === "Progress") {
+      downloadedBytes += event.data.chunkLength;
+      updateProgress.value = contentLength
+        ? Math.min(100, Math.floor((downloadedBytes / contentLength) * 100))
+        : null;
+    } else {
+      updateProgress.value = 100;
+    }
+  };
+  try {
+    await installDesktopUpdate(availableUpdate, onProgress);
+  } catch {
+    updateErrorMessage.value = "The update could not be installed. Retry the install or check again later.";
+    updateStatus.value = "error";
+  }
+}
+
+async function dismissAvailableUpdate() {
+  if (availableUpdate) {
+    dismissedUpdateVersion = availableUpdate.version;
+    try {
+      await availableUpdate.close();
+      availableUpdate = null;
+    } catch {
+      updateErrorMessage.value = "The update notice could not be dismissed. Please restart the app.";
+      updateStatus.value = "error";
+      return;
+    }
+  }
+  updateStatus.value = "hidden";
+}
+
+function retryUpdate() {
+  if (availableUpdate) {
+    updateErrorMessage.value = "";
+    updateStatus.value = "available";
+    return;
+  }
+  void checkForAppUpdate();
+}
+
 onMounted(async () => {
   window.addEventListener("keydown", onKeydown);
   void refreshApiStatus();
+  if (isTauri()) {
+    void checkForAppUpdate();
+    updateCheckTimer = window.setInterval(() => {
+      void checkForAppUpdate();
+    }, 24 * 60 * 60 * 1000);
+  }
   try {
     unlisten = await subscribeToVoiceUpdates(handleVoiceUpdate);
     if (unlisten) {
@@ -191,6 +293,9 @@ onMounted(async () => {
 
 onUnmounted(() => {
   window.removeEventListener("keydown", onKeydown);
+  if (updateCheckTimer !== undefined) {
+    window.clearInterval(updateCheckTimer);
+  }
   unlisten?.();
   stopSpeaking();
 });
@@ -349,6 +454,16 @@ function stopSpeaking() {
     <TopBar :api-status="apiStatus" />
 
     <main class="mx-auto flex min-h-0 w-full max-w-[90rem] flex-1 flex-col gap-3 overflow-hidden px-4 py-3 sm:px-6 lg:px-8">
+      <UpdateNotice
+        v-if="updateStatus !== 'hidden'"
+        :status="updateStatus"
+        :version="updateVersion"
+        :progress="updateProgress"
+        :error-message="updateErrorMessage"
+        @check="retryUpdate"
+        @dismiss="dismissAvailableUpdate"
+        @install="installAvailableUpdate"
+      />
       <div class="flex shrink-0 items-center justify-between gap-3">
         <div>
           <p class="mb-0 text-[0.65rem] font-bold uppercase tracking-[0.12em] text-cyan-800">

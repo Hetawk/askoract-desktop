@@ -184,9 +184,10 @@ not imply the physical robot is moving.
   Windows, and Linux. A `vMAJOR.MINOR.PATCH` tag is the release trigger for
   macOS, Windows, and Linux installers; the website's Downloads page discovers
   published GitHub releases directly.
-- Signed Tauri in-app updates and platform signing/notarization are not
-  configured yet; publishing installers must not be described as enabling
-  automatic in-app updates.
+- Signed Tauri in-app update checks and user-confirmed installation are
+  implemented for versioned releases. The release workflow requires the
+  private updater key in the `TAURI_SIGNING_PRIVATE_KEY` GitHub Actions secret;
+  macOS notarization and Windows code-signing are not configured.
 - All requested Tauri PNG, Windows ICO/tile, and macOS ICNS variants now use
   the mascot; the macOS app and DMG build successfully, while native visual
   rendering on target operating systems still needs review.

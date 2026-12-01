@@ -89,15 +89,21 @@ matching tag such as `v0.1.1`. The release workflow builds macOS Apple Silicon
 and Intel DMGs, a Windows x64 installer, and Linux x64 and ARM64 AppImages,
 then publishes them with SHA-256 checksums in this repository's GitHub Release.
 
+The release also publishes the signed Tauri updater bundles and `latest.json`.
+Before creating a release, add the contents of the private updater key as the
+desktop repository's `TAURI_SIGNING_PRIVATE_KEY` GitHub Actions secret. If the
+key is encrypted, also set `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`. Keep the key
+outside the repository and never paste it into source files, logs, or chat.
+
 The website's Downloads page reads published releases from this repository;
 installer files appear there automatically after the GitHub Release is
 published, without a separate website code change.
 
-This pipeline publishes downloadable installers but does not yet configure
-signed in-app updates or platform code-signing/notarization. Tauri in-app
-updates require a dedicated updater signing key and corresponding private key
-secret in GitHub Actions; do not commit or share the private key. Configure and
-test signing before advertising in-app update installation.
+The first updater-capable version is `0.1.1`. Users on earlier desktop builds
+must install the `0.1.1` release manually once; later signed releases can be
+checked and installed from inside the app. macOS notarization and Windows
+code-signing are not configured, so operating systems may show first-run
+security warnings.
 
 ## Backend, Qwen feedback, and database
 

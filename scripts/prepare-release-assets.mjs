@@ -1,11 +1,22 @@
 import { createHash } from "node:crypto";
 import { createReadStream } from "node:fs";
-import { copyFile, mkdir, readdir, writeFile } from "node:fs/promises";
+import { access, copyFile, mkdir, readdir, readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
 
 const [artifactRoot, outputRoot] = process.argv.slice(2);
 if (!artifactRoot || !outputRoot) {
   throw new Error("Usage: node scripts/prepare-release-assets.mjs <artifact-root> <output-root>");
+}
+
+const tag = process.env.GITHUB_REF_NAME;
+const version = tag?.match(/^v(\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?)$/)?.[1];
+if (!version) {
+  throw new Error("Release tags must use vMAJOR.MINOR.PATCH, optionally followed by a prerelease suffix.");
+}
+
+const config = JSON.parse(await readFile("src-tauri/tauri.conf.json", "utf8"));
+if (config.version !== version) {
+  throw new Error(`Release tag v${version} does not match app version ${config.version}.`);
 }
 
 async function listFiles(directory) {
@@ -19,6 +30,14 @@ async function listFiles(directory) {
   return nested.flat();
 }
 
+function findOne(files, predicate, description) {
+  const matches = files.filter((filePath) => predicate(path.basename(filePath)));
+  if (matches.length !== 1) {
+    throw new Error(`Expected exactly one ${description}, found ${matches.length}.`);
+  }
+  return matches[0];
+}
+
 async function sha256(filePath) {
   const hash = createHash("sha256");
   for await (const chunk of createReadStream(filePath)) {
@@ -27,32 +46,95 @@ async function sha256(filePath) {
   return hash.digest("hex");
 }
 
-const installers = (await listFiles(artifactRoot))
-  .filter((filePath) => /\.(?:dmg|exe|appimage)$/i.test(filePath))
-  .sort((left, right) => path.basename(left).localeCompare(path.basename(right)));
-
-const counts = {
-  dmg: installers.filter((filePath) => /\.dmg$/i.test(filePath)).length,
-  exe: installers.filter((filePath) => /\.exe$/i.test(filePath)).length,
-  appimage: installers.filter((filePath) => /\.appimage$/i.test(filePath)).length,
-};
-if (counts.dmg !== 2 || counts.exe !== 1 || counts.appimage !== 2) {
-  throw new Error(`Expected two DMGs, one Windows installer, and two AppImages; found ${JSON.stringify(counts)}.`);
-}
-
 await mkdir(outputRoot, { recursive: true });
-const names = new Set();
-const checksums = [];
-for (const source of installers) {
-  const fileName = path.basename(source);
-  if (names.has(fileName)) {
-    throw new Error(`Duplicate release asset filename: ${fileName}`);
+const repository = "Hetawk/askoract-desktop";
+const targets = [
+  {
+    folder: "askoract-macos-arm64",
+    platform: "darwin-aarch64",
+    updatePattern: (name) => name.endsWith(".app.tar.gz"),
+    updateName: `AskOrAct_${version}_aarch64.app.tar.gz`,
+    installerPattern: (name) => name.endsWith(".dmg"),
+    installerName: `AskOrAct_${version}_aarch64.dmg`,
+  },
+  {
+    folder: "askoract-macos-x64",
+    platform: "darwin-x86_64",
+    updatePattern: (name) => name.endsWith(".app.tar.gz"),
+    updateName: `AskOrAct_${version}_x64.app.tar.gz`,
+    installerPattern: (name) => name.endsWith(".dmg"),
+    installerName: `AskOrAct_${version}_x64.dmg`,
+  },
+  {
+    folder: "askoract-windows-x64",
+    platform: "windows-x86_64",
+    updatePattern: (name) => name.endsWith(".exe"),
+    updateName: `AskOrAct_${version}_x64-setup.exe`,
+    installerPattern: (name) => name.endsWith(".exe"),
+    installerName: `AskOrAct_${version}_x64-setup.exe`,
+  },
+  {
+    folder: "askoract-linux-x64",
+    platform: "linux-x86_64",
+    updatePattern: (name) => name.endsWith(".AppImage"),
+    updateName: `AskOrAct_${version}_x64.AppImage`,
+    installerPattern: (name) => name.endsWith(".AppImage"),
+    installerName: `AskOrAct_${version}_x64.AppImage`,
+  },
+  {
+    folder: "askoract-linux-arm64",
+    platform: "linux-aarch64",
+    updatePattern: (name) => name.endsWith(".AppImage"),
+    updateName: `AskOrAct_${version}_aarch64.AppImage`,
+    installerPattern: (name) => name.endsWith(".AppImage"),
+    installerName: `AskOrAct_${version}_aarch64.AppImage`,
+  },
+];
+
+const platforms = {};
+const releaseFiles = new Set();
+async function copyAsset(source, name) {
+  if (releaseFiles.has(name)) {
+    throw new Error(`Duplicate release asset filename: ${name}`);
   }
-  names.add(fileName);
-  const destination = path.join(outputRoot, fileName);
+  releaseFiles.add(name);
+  const destination = path.join(outputRoot, name);
   await copyFile(source, destination);
-  checksums.push(`${await sha256(destination)}  ${fileName}`);
+  return destination;
 }
 
+for (const target of targets) {
+  const files = await listFiles(path.join(artifactRoot, target.folder));
+  const bundle = findOne(files, target.updatePattern, `${target.platform} signed update bundle`);
+  const signaturePath = `${bundle}.sig`;
+  await access(signaturePath);
+  const signature = (await readFile(signaturePath, "utf8")).trim();
+  if (!signature) {
+    throw new Error(`The ${target.platform} update signature is empty.`);
+  }
+
+  await copyAsset(bundle, target.updateName);
+  await copyAsset(signaturePath, `${target.updateName}.sig`);
+  const assetUrl = `https://github.com/${repository}/releases/download/${encodeURIComponent(tag)}/${encodeURIComponent(target.updateName)}`;
+  platforms[target.platform] = { signature, url: assetUrl };
+
+  if (target.installerName !== target.updateName) {
+    const installer = findOne(files, target.installerPattern, `${target.platform} installer`);
+    await copyAsset(installer, target.installerName);
+  }
+}
+
+const manifest = {
+  version,
+  notes: `AskOrAct Desktop ${version} is available. Review the release notes on GitHub.`,
+  pub_date: new Date().toISOString(),
+  platforms,
+};
+await writeFile(path.join(outputRoot, "latest.json"), `${JSON.stringify(manifest, null, 2)}\n`);
+
+const checksums = [];
+for (const fileName of [...releaseFiles, "latest.json"].sort()) {
+  checksums.push(`${await sha256(path.join(outputRoot, fileName))}  ${fileName}`);
+}
 await writeFile(path.join(outputRoot, "SHA256SUMS.txt"), `${checksums.join("\n")}\n`);
-console.log(`Prepared ${installers.length} installer assets and SHA256SUMS.txt.`);
+console.log(`Prepared ${releaseFiles.size} signed assets, latest.json, and SHA256SUMS.txt.`);
