@@ -11,9 +11,14 @@ node_modules
 dist
 dist-ssr
 *.local
+
+# Secrets / local env — never commit populated values. Keep `.env.example`.
 .env
 .env.*
+.env.local
+.env.*.local
 !.env.example
+
 __pycache__/
 *.py[cod]
 .pytest_cache/

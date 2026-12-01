@@ -84,17 +84,24 @@ For local development (API + desktop + camera):
 
 1. Copy `.env.example` to `.env` and paste real `QWEN_*` values yourself.
    Keep `.env` private; never paste secret values into source files, chat, or logs.
+   `commands-backend` loads allowlisted names from `desktop/.env` first, then
+   the parent `askoract/.env` for any still-unset keys. Prefer putting demo
+   Qwen credentials in `desktop/.env`.
 2. From the AskOrAct parent root, install the backend extras in a virtual
    environment: `python3 -m venv .venv && .venv/bin/python -m pip install -e '.[api,database]'`.
-3. Run `sh desktop/commands` (or `./commands` from this directory). It starts
+3. Optionally verify config without printing secrets:
+   `sh desktop/commands-backend --check-config` (booleans only; exit `0` when
+   `QWEN_API_URL` and `QWEN_API_KEY` are set). `GET /health` also reports
+   `qwen_feedback_configured` as a boolean.
+4. Run `sh desktop/commands` (or `./commands` from this directory). It starts
    the local API if one is not already responding. To run only the API, use
    `sh desktop/commands-backend` in a separate terminal.
-4. Open the Tauri window, or use `npm run dev` at <http://localhost:1420> for
+5. Open the Tauri window, or use `npm run dev` at <http://localhost:1420> for
    a browser preview. Camera works via `getUserMedia` on localhost / desktop
    even when the Whisper native build is blocked — use **Start camera** /
    **Stop camera** (never ambient). Capture still runs a local quality cue;
    vision API upload is not enabled in this build.
-5. To apply the additive, metadata-only PostgreSQL schema, run
+6. To apply the additive, metadata-only PostgreSQL schema, run
    `sh desktop/commands-backend --migrate`. The migration is not automatic.
 
 The development API binds to `127.0.0.1:8765`; do not expose this unauthenticated
