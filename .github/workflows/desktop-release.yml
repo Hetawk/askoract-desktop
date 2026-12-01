@@ -41,6 +41,7 @@ jobs:
           - platform: macOS Apple Silicon
             artifact_name: macos-arm64
             os: macos-latest
+            macos_deployment_target: "11.0"
             rust_target: aarch64-apple-darwin
             bundles: app,dmg
             artifact_paths: |
@@ -49,6 +50,7 @@ jobs:
           - platform: macOS Intel
             artifact_name: macos-x64
             os: macos-latest
+            macos_deployment_target: "10.15"
             rust_target: x86_64-apple-darwin
             bundles: app,dmg
             artifact_paths: |
@@ -113,6 +115,7 @@ jobs:
       - name: Build installer
         run: npm run tauri -- build --target ${{ matrix.rust_target }} --bundles ${{ matrix.bundles }}
         env:
+          MACOSX_DEPLOYMENT_TARGET: ${{ matrix.macos_deployment_target }}
           TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
           TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
 
