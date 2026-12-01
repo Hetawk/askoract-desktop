@@ -100,10 +100,8 @@ const canRequest = computed(
         Start the local service from the
         <code class="rounded bg-white/70 px-1 py-0.5">desktop</code>
         folder with
-        <code class="rounded bg-white/70 px-1 py-0.5">.\commands-backend.ps1</code>
-        (Windows) or
-        <code class="rounded bg-white/70 px-1 py-0.5">./commands-backend</code>
-        (Unix), then check the connection again.
+        <code class="rounded bg-white/70 px-1 py-0.5">./commands backend</code>,
+        then check the connection again.
       </p>
     </div>
 

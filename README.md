@@ -22,9 +22,12 @@ npm install
 
 ### Launch and build (any OS)
 
-One entry point on every OS: **`./commands`**. Root stubs call
-`node run/commands.mjs` (subcommands below). Same strings on Windows
-PowerShell, macOS, and Linux.
+One entry point on every OS: **`./commands`** (plus Windows companions
+`commands.ps1` / `commands.cmd` so PowerShell and cmd.exe do not need
+“Open with”). That family calls `node run/commands.mjs` (subcommands
+below). Same strings on Windows PowerShell, macOS, and Linux. There are
+no separate root `commands-backend*` / `commands-build*` stubs — use
+subcommands.
 
 | Goal | Command |
 |---|---|

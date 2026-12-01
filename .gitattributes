@@ -1,4 +1,2 @@
-# Keep Unix entry stubs LF so shebang lines stay valid in Git Bash / macOS / Linux.
+# Keep the Unix entry stub LF so the shebang stays valid in Git Bash / macOS / Linux.
 commands text eol=lf
-commands-backend text eol=lf
-commands-build text eol=lf

@@ -158,9 +158,9 @@ not imply the physical robot is moving.
 - The development launcher starts or reuses the loopback API and cleans only
   its development Rust build cache after exit (Tauri path). Release installers
   are retained until the user installs and closes the app, then cleaned on
-  confirmation. Launch and build share one entry on every OS: `./commands`
-  (dev default), `./commands build`, `./commands backend`, with stubs
-  (`commands.ps1` / `commands.cmd` / Unix `commands`) calling
+  confirmation. Launch and build share one root entry family on every OS:
+  `./commands` (Unix stub + Windows `commands.ps1` / `commands.cmd`), with
+  subcommands `dev` (default), `build`, `backend`, and `check` via
   `node run/commands.mjs`. On Windows PowerShell, `./commands` resolves to
   `commands.ps1` so the extensionless Unix stub does not open an “Open with”
   picker. Default Windows frontend is Vite at `http://127.0.0.1:1420` when

@@ -1,5 +1,0 @@
-#!/bin/sh
-# Deprecated alias → ./commands build
-set -eu
-cd "$(dirname "$0")"
-exec node ./run/commands.mjs build "$@"
