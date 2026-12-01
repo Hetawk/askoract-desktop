@@ -12,6 +12,13 @@ itself does not scroll; long conversation and tool content scroll inside their
 panels. Use synthetic, non-sensitive demo text only. This prototype is not
 clinical decision support and does not control a robot.
 
+## Desktop screenshot
+
+Playwright preview at a 1440 × 900 viewport. The camera preview uses a virtual
+test device; no real camera footage or patient data is included.
+
+![AskOrAct Desktop workspace](screenshots/desktop-workspace.png)
+
 ## Language (English ↔ Chinese)
 
 In-app UI is bilingual via `vue-i18n` (`en` + `zh-CN`). Use the **EN / 中文**
