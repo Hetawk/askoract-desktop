@@ -11,24 +11,29 @@ import VoicePanel from "./components/VoicePanel.vue";
 import WorkflowSidebar from "./components/WorkflowSidebar.vue";
 
 describe("AskOrAct conversation workstation", () => {
-  it("centers AskOrAct branding with wake-first controls and circular camera", async () => {
+  it("uses a compact header with wake-first transcript focus and circular camera", async () => {
     const wrapper = mount(App);
 
-    expect(wrapper.get("h1").text()).toBe("AskOrAct");
+    expect(wrapper.text()).toContain("AskOrAct");
+    expect(wrapper.text()).toContain("Desktop");
     expect(wrapper.text()).toContain("Hey AskOrAct");
     expect(wrapper.text()).toContain("Live transcript");
-    expect(wrapper.text()).toContain("Wake phrase");
+    expect(wrapper.text()).toContain("Say Hey AskOrAct");
     expect(wrapper.text()).toContain("Talk");
     expect(wrapper.text()).toContain("Turn camera on");
     expect(wrapper.text()).toContain("AskOrAct feedback");
-    expect(wrapper.text()).toMatch(/recommend-only|does not execute/i);
+    expect(wrapper.text()).toMatch(/recommend-only|does not diagnose/i);
     expect(wrapper.find('aside[aria-label="Conversation controls and tools"]').exists()).toBe(true);
     expect(wrapper.find("div.h-dvh.overflow-hidden").exists()).toBe(true);
-    expect(wrapper.get('[role="log"] p').classes()).toContain("text-lg");
+    expect(wrapper.find("header").classes()).toContain("h-11");
+    expect(wrapper.get('[data-testid="agent-status"]').text()).toMatch(/Say Hey AskOrAct|Thinking/);
+    expect(wrapper.get('[role="log"] p').classes()).toContain("sm:text-lg");
     expect(wrapper.text()).toMatch(/Checking local API|Local API connected|API not connected/);
     expect(wrapper.find("audio").exists()).toBe(false);
     expect(wrapper.find("input[type='file']").exists()).toBe(false);
     expect(wrapper.find('input[type="checkbox"]').exists()).toBe(false);
+    // No redundant instructional hero above the transcript.
+    expect(wrapper.find("main h1").exists()).toBe(false);
 
     await wrapper.get("#review-tab").trigger("click");
     expect(wrapper.text()).toContain("Evidence & missing information");
@@ -106,11 +111,17 @@ describe("AskOrAct conversation workstation", () => {
 
   it("offers End turn while the microphone is active", async () => {
     const wrapper = mount(VoicePanel, {
-      props: { state: "listening", errorMessage: "", turnPhase: "listening" },
+      props: {
+        state: "listening",
+        errorMessage: "",
+        agentStatus: "listening",
+        agentStatusLabel: "Listening…",
+      },
     });
 
     const stopButton = wrapper.get("button");
     expect(stopButton.text()).toBe("End turn");
+    expect(wrapper.get('[data-testid="agent-status"]').text()).toBe("Listening…");
     await stopButton.trigger("click");
     expect(wrapper.emitted("stop")).toHaveLength(1);
   });
@@ -121,11 +132,31 @@ describe("AskOrAct conversation workstation", () => {
         state: "installing_model",
         errorMessage: "",
         modelProgress: 37,
+        agentStatus: "thinking",
+        agentStatusLabel: "Thinking…",
       },
     });
 
     expect(wrapper.get('[role="progressbar"]').attributes("aria-valuenow")).toBe("37");
-    expect(wrapper.text()).toContain("Downloading model · 37%");
+    expect(wrapper.text()).toContain("Downloading Whisper model");
+    expect(wrapper.text()).toContain("37%");
+    expect(wrapper.get('[data-testid="agent-status"]').text()).toBe("Thinking…");
+  });
+
+  it("keeps ready status as the wake prompt instead of a wake-listening flap", () => {
+    const wrapper = mount(VoicePanel, {
+      props: {
+        state: "idle",
+        errorMessage: "",
+        agentStatus: "ready",
+        agentStatusLabel: "Say Hey AskOrAct",
+        wakeSupported: true,
+      },
+    });
+
+    expect(wrapper.get('[data-testid="agent-status"]').text()).toBe("Say Hey AskOrAct");
+    expect(wrapper.text()).not.toContain("Listening for wake phrase");
+    expect(wrapper.text()).not.toContain("Wake listening paused");
   });
 
   it("stacks review cards so their content stays readable in the tools panel", () => {

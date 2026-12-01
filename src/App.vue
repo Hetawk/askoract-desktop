@@ -26,6 +26,7 @@ import {
   WakePhraseListener,
 } from "./services/wakePhrase";
 import type { CameraQualityCue } from "./types/camera";
+import { resolveAgentUiStatus } from "./types/agentStatus";
 import type { TurnPhase } from "./types/interaction";
 import type { TranscriptEntry, VoiceSessionState, VoiceUpdate } from "./types/voice";
 
@@ -124,6 +125,16 @@ const turnPhase = computed<TurnPhase>(() => {
   }
   return "ready";
 });
+
+/** Stable chrome status — never mirrors Web Speech restart flaps. */
+const agentUi = computed(() =>
+  resolveAgentUiStatus({
+    voiceState: state.value,
+    feedbackLoading: feedbackLoading.value,
+    assistantSpeaking: assistantSpeaking.value,
+    wakePhrase: wakePhrase,
+  }),
+);
 
 const feedbackBlockedReason = computed(() => {
   if (micBusy.value) {
@@ -579,7 +590,7 @@ function stopSpeaking() {
   <div class="flex h-dvh min-h-0 flex-col overflow-hidden bg-slate-50 text-slate-900">
     <TopBar :api-status="apiStatus" />
 
-    <main class="mx-auto flex min-h-0 w-full max-w-[92rem] flex-1 flex-col gap-5 overflow-hidden px-5 py-5 sm:px-8 lg:px-10">
+    <main class="mx-auto flex min-h-0 w-full max-w-[92rem] flex-1 flex-col gap-3 overflow-hidden px-4 py-3 sm:px-6 lg:px-8">
       <UpdateNotice
         v-if="updateStatus !== 'hidden'"
         :status="updateStatus"
@@ -591,26 +602,12 @@ function stopSpeaking() {
         @install="installAvailableUpdate"
       />
 
-      <div class="flex shrink-0 items-end justify-between gap-4">
-        <div class="max-w-2xl">
-          <h1 class="mb-1 text-2xl font-extrabold tracking-tight text-slate-950 sm:text-3xl">
-            AskOrAct
-          </h1>
-          <p class="mb-0 text-sm leading-6 text-slate-600">
-            Say “{{ wakePhrase }}”, speak, then pause — AskOrAct asks, recommends, abstains, or escalates. It does not execute clinical actions.
-          </p>
-        </div>
-        <div class="hidden shrink-0 text-right sm:block">
-          <span class="block text-[0.65rem] uppercase tracking-[0.1em] text-slate-500">Session</span>
-          <strong class="text-sm text-slate-800">Workstation</strong>
-        </div>
-      </div>
-
-      <div class="grid min-h-0 flex-1 gap-5 md:grid-cols-[minmax(0,1.85fr)_minmax(17.5rem,0.75fr)]">
+      <div class="grid min-h-0 flex-1 gap-3 md:grid-cols-[minmax(0,1.9fr)_minmax(16rem,0.7fr)]">
         <TranscriptPanel
           :entries="transcript"
           :state="state"
-          :turn-phase="turnPhase"
+          :agent-status="agentUi.status"
+          :agent-status-label="agentUi.label"
           :draft-text="draftText"
           :validation-message="validationMessage"
           :feedback="feedback"
@@ -634,18 +631,18 @@ function stopSpeaking() {
           </template>
         </TranscriptPanel>
 
-        <aside class="flex min-h-0 min-w-0 flex-col gap-4 overflow-hidden" aria-label="Conversation controls and tools">
-          <div class="flex min-h-0 shrink-0 flex-col gap-3 overflow-y-auto max-h-[48%]">
+        <aside class="flex min-h-0 min-w-0 flex-col gap-3 overflow-hidden" aria-label="Conversation controls and tools">
+          <div class="shrink-0">
             <VoicePanel
               :state="state"
-              :turn-phase="turnPhase"
+              :agent-status="agentUi.status"
+              :agent-status-label="agentUi.label"
               :error-message="errorMessage || wakeError"
               :assistant-speaking="assistantSpeaking"
               :model-progress="modelDownloadProgress"
               :model-installed="modelInstalled"
               :model-install-failed="modelInstallFailed"
               :wake-phrase="wakePhrase"
-              :wake-armed="wakeArmed"
               :wake-supported="wakeSupported"
               :input-locked="inputLocked"
               @install="installModel"
@@ -661,7 +658,7 @@ function stopSpeaking() {
           >
             <button
               id="feedback-tab"
-              class="min-h-10 flex-1 rounded-lg px-2 text-xs font-bold transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-cyan-800"
+              class="min-h-9 flex-1 rounded-lg px-2 text-xs font-bold transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-cyan-800"
               :class="activePanel === 'feedback' ? 'bg-cyan-900 text-white' : 'text-slate-600 hover:bg-slate-100'"
               type="button"
               role="tab"
@@ -673,7 +670,7 @@ function stopSpeaking() {
             </button>
             <button
               id="review-tab"
-              class="min-h-10 flex-1 rounded-lg px-2 text-xs font-bold transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-cyan-800"
+              class="min-h-9 flex-1 rounded-lg px-2 text-xs font-bold transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-cyan-800"
               :class="activePanel === 'review' ? 'bg-cyan-900 text-white' : 'text-slate-600 hover:bg-slate-100'"
               type="button"
               role="tab"
@@ -685,7 +682,7 @@ function stopSpeaking() {
             </button>
             <button
               id="workflow-tab"
-              class="min-h-10 flex-1 rounded-lg px-2 text-xs font-bold transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-cyan-800"
+              class="min-h-9 flex-1 rounded-lg px-2 text-xs font-bold transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-cyan-800"
               :class="activePanel === 'workflow' ? 'bg-cyan-900 text-white' : 'text-slate-600 hover:bg-slate-100'"
               type="button"
               role="tab"
@@ -736,7 +733,7 @@ function stopSpeaking() {
         </aside>
       </div>
 
-      <footer class="shrink-0 border-t border-slate-200 pt-3 text-[0.72rem] leading-5 text-slate-600">
+      <footer class="shrink-0 border-t border-slate-200 pt-2 text-[0.7rem] leading-4 text-slate-600">
         Research / recommend-only · AskOrAct does not diagnose, prescribe, write charts, or actuate robots · Audio and camera frames stay on this device unless you request a response.
       </footer>
     </main>

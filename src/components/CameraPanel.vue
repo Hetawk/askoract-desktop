@@ -218,12 +218,15 @@ function clearStill() {
       </span>
     </div>
 
-    <div class="flex flex-col items-center gap-3">
+    <div
+      class="flex flex-col items-center"
+      :class="variant === 'circle' ? 'gap-1.5' : 'gap-3'"
+    >
       <div
         class="relative overflow-hidden border border-slate-200 bg-slate-950"
         :class="
           variant === 'circle'
-            ? 'h-36 w-36 rounded-full shadow-md ring-2 ring-cyan-800/25 sm:h-44 sm:w-44'
+            ? 'h-24 w-24 rounded-full shadow-sm ring-2 ring-cyan-800/20 sm:h-28 sm:w-28'
             : 'w-full rounded-lg'
         "
       >
@@ -232,7 +235,7 @@ function clearStill() {
           ref="videoRef"
           class="h-full w-full object-cover"
           :class="[
-            variant === 'circle' ? 'h-36 w-36 sm:h-44 sm:w-44' : 'h-36 w-full sm:h-40',
+            variant === 'circle' ? 'h-24 w-24 sm:h-28 sm:w-28' : 'h-36 w-full sm:h-40',
             previewActive ? 'opacity-100' : 'opacity-0 absolute inset-0',
           ]"
           playsinline
@@ -242,25 +245,58 @@ function clearStill() {
         ></video>
         <div
           v-if="!previewActive"
-          class="flex h-full w-full flex-col items-center justify-center gap-1 bg-gradient-to-br from-slate-900 via-slate-800 to-slate-900 px-3 text-center"
-          :class="variant === 'circle' ? 'h-36 w-36 sm:h-44 sm:w-44' : 'h-36 sm:h-40'"
+          class="flex h-full w-full flex-col items-center justify-center gap-1 bg-gradient-to-br from-slate-900 via-slate-800 to-slate-900 px-2 text-center"
+          :class="variant === 'circle' ? 'h-24 w-24 sm:h-28 sm:w-28' : 'h-36 sm:h-40'"
           role="img"
           :aria-label="statusLabel"
         >
-          <p class="mb-0 text-xs font-semibold text-slate-100 sm:text-sm">{{ statusLabel }}</p>
-          <p v-if="state === 'denied' || state === 'unavailable'" class="mb-0 px-2 text-[0.65rem] leading-4 text-slate-400">
+          <p
+            class="mb-0 font-semibold text-slate-100"
+            :class="variant === 'circle' ? 'text-[0.65rem]' : 'text-xs sm:text-sm'"
+          >
+            {{ statusLabel }}
+          </p>
+          <p
+            v-if="state === 'denied' || state === 'unavailable'"
+            class="mb-0 px-1 text-[0.6rem] leading-3 text-slate-400"
+          >
             {{ state === "denied" ? "Permission needed" : "No camera found" }}
           </p>
         </div>
         <span
           v-if="previewActive"
-          class="pointer-events-none absolute bottom-2 left-1/2 -translate-x-1/2 rounded bg-black/55 px-2 py-0.5 text-[0.6rem] font-semibold tracking-wide text-white"
+          class="pointer-events-none absolute bottom-1 left-1/2 -translate-x-1/2 rounded bg-black/55 px-1.5 py-0.5 text-[0.55rem] font-semibold tracking-wide text-white"
         >
           Live
         </span>
       </div>
 
-      <p class="mb-0 text-center text-xs font-semibold text-slate-700" role="status" aria-live="polite">
+      <p
+        v-if="variant === 'panel'"
+        class="mb-0 text-center text-xs font-semibold text-slate-700"
+        role="status"
+        aria-live="polite"
+      >
+        {{
+          state === "requesting"
+            ? "Requesting camera…"
+            : state === "live"
+              ? "Camera on"
+              : state === "denied"
+                ? "Camera permission denied"
+                : state === "unavailable"
+                  ? "No camera available"
+                  : state === "error"
+                    ? "Camera unavailable"
+                    : "Camera off"
+        }}
+      </p>
+      <p
+        v-else
+        class="sr-only"
+        role="status"
+        aria-live="polite"
+      >
         {{
           state === "requesting"
             ? "Requesting camera…"
@@ -276,14 +312,19 @@ function clearStill() {
         }}
       </p>
 
-      <p v-if="errorMessage" class="mb-0 max-w-sm rounded-md bg-rose-50 px-3 py-2 text-center text-xs text-rose-800" role="alert">
+      <p
+        v-if="errorMessage"
+        class="mb-0 max-w-sm rounded-md bg-rose-50 px-3 py-2 text-center text-xs text-rose-800"
+        role="alert"
+      >
         {{ errorMessage }}
       </p>
 
-      <div class="flex flex-wrap justify-center gap-2">
+      <div class="flex flex-wrap justify-center gap-1.5">
         <button
           v-if="stopEnabled"
-          class="min-h-10 rounded-lg border border-rose-300 bg-rose-50 px-3 py-2 text-xs font-bold text-rose-900 transition-colors hover:bg-rose-100 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-rose-700"
+          class="rounded-md border border-rose-300 bg-rose-50 px-2.5 font-bold text-rose-900 transition-colors hover:bg-rose-100 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-rose-700"
+          :class="variant === 'circle' ? 'min-h-8 text-[0.65rem]' : 'min-h-10 px-3 py-2 text-xs'"
           type="button"
           @click="stopCamera"
         >
@@ -291,7 +332,8 @@ function clearStill() {
         </button>
         <button
           v-else
-          class="min-h-10 rounded-lg bg-cyan-900 px-3 py-2 text-xs font-bold text-white transition-colors hover:bg-cyan-950 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-cyan-800 disabled:cursor-not-allowed disabled:bg-slate-300 disabled:text-slate-600"
+          class="rounded-md bg-cyan-900 font-bold text-white transition-colors hover:bg-cyan-950 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-cyan-800 disabled:cursor-not-allowed disabled:bg-slate-300 disabled:text-slate-600"
+          :class="variant === 'circle' ? 'min-h-8 px-2.5 text-[0.65rem]' : 'min-h-10 px-3 py-2 text-xs'"
           type="button"
           :disabled="!startEnabled || state === 'requesting'"
           @click="startCamera()"

@@ -151,20 +151,25 @@ export class WakePhraseListener {
         );
         return;
       }
+      // Transient engine errors: keep armed intent; UI status is not driven by flaps.
       this.onError?.(`Wake listening paused (${code}). Use Talk if needed.`);
     };
 
     recognition.onend = () => {
       this.running = false;
-      this.onStatus?.(false);
       if (this.shouldRun) {
-        // Restart continuous listening after the engine pauses.
+        // Web Speech engines pause continuous sessions frequently. Do NOT report
+        // onStatus(false) here — that thrash made the UI flip between
+        // “listening for wake” and “paused” every few hundred ms. Stay armed
+        // while we restart.
         window.setTimeout(() => {
           if (this.shouldRun && !this.running) {
             this.start();
           }
         }, 250);
+        return;
       }
+      this.onStatus?.(false);
     };
 
     this.recognition = recognition;

@@ -32,10 +32,12 @@ does not replace those requirements or claim that they are met.
   selected by the project owner on 2026-11-27. The exact user journey still
   needs a design brief.
 - **Requested visible areas:** a viewport-filling live conversation with a
-  circular camera preview above the transcript; wake-phrase / Talk controls and
-  tabbed Response / Review / Workflow tools on the right. Fixed-height page with
-  overflow contained in panels. Robot speaking or motion is not shown as
-  telemetry; only local voice state and optional system-voice playback.
+  compact circular camera (~96–112px) above a flex-grown transcript; slim
+  header (brand + connection); stable agent status (`Say <wake>` / Listening /
+  Thinking / Responding); compact Talk/End on the right with tabbed Response /
+  Review / Workflow tools. Fixed-height page with overflow contained in panels.
+  Robot speaking or motion is not shown as telemetry; only local voice state and
+  optional system-voice playback.
 - **Conversation behavior:** wake phrase first (`Hey AskOrAct`, configurable);
   Whisper.cpp transcribes locally in Tauri; camera defaults on; after End turn /
   silence, validated transcript auto-requests recommend-only Qwen feedback.

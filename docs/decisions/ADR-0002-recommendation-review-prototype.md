@@ -107,3 +107,18 @@ validation, no silent vision upload, audio not persisted) remain.
 - **Copy:** Product language focuses on ask / recommend / abstain / escalate.
   One concise research/recommend-only footer is kept; prototype “synthetic /
   temporary / not ready” walls are removed from the main loop.
+
+## Implementation update — 2026-12-02 (compact layout + stable agent status)
+
+Follow-up after wake-phrase UX testing: reduce chrome so the live transcript
+is the primary surface, and stop status thrash from Web Speech engine restarts.
+
+- **Compact header:** Slim top bar is brand + connection only. The redundant
+  instructional hero above the transcript is removed.
+- **Camera:** Circular preview is ~96–112px and tucked above the transcript;
+  circle mode hides verbose camera copy.
+- **Agent status:** One discrete chrome label — ready shows `Say <wake phrase>`,
+  then `Listening…` / `Thinking…` / `Responding…`. UI status is derived from
+  session phase, not from momentary Web Speech `onend`/`start` flaps.
+- **Wake listener:** While armed, recognition restart after engine pause does
+  not emit `onStatus(false)`, so wake arming no longer oscillates the chrome.
