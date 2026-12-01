@@ -26,7 +26,7 @@ describe("AskOrAct conversation workstation", () => {
     expect(wrapper.text()).toMatch(/recommend-only|does not diagnose/i);
     expect(wrapper.find('aside[aria-label="Conversation controls and tools"]').exists()).toBe(true);
     expect(wrapper.find("div.h-dvh.overflow-hidden").exists()).toBe(true);
-    expect(wrapper.find("header").classes()).toContain("h-11");
+    expect(wrapper.find("header").classes()).toContain("min-h-11");
     expect(wrapper.get('[data-testid="agent-status"]').text()).toMatch(/Say Hey AskOrAct|Thinking/);
     expect(wrapper.get('[role="log"] p').classes()).toContain("sm:text-lg");
     expect(wrapper.text()).toMatch(/Checking local API|Local API connected|API not connected/);

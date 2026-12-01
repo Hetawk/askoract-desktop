@@ -618,7 +618,10 @@ function stopSpeaking() {
   <div class="flex h-dvh min-h-0 flex-col overflow-hidden bg-slate-50 text-slate-900">
     <TopBar :api-status="apiStatus" />
 
-    <main class="mx-auto flex min-h-0 w-full max-w-[92rem] flex-1 flex-col gap-2 overflow-hidden px-3 py-2 sm:gap-3 sm:px-6 sm:py-3 lg:px-8">
+    <main
+      class="mx-auto flex min-h-0 w-full min-w-0 max-w-[92rem] flex-1 flex-col gap-1.5 overflow-hidden px-3 py-1.5 sm:gap-2.5 sm:px-5 sm:py-2.5 lg:gap-3 lg:px-8 lg:py-3 short:gap-1 short:py-1"
+      data-testid="app-main"
+    >
       <UpdateNotice
         v-if="updateStatus !== 'hidden'"
         :status="updateStatus"
@@ -630,8 +633,16 @@ function stopSpeaking() {
         @install="installAvailableUpdate"
       />
 
-      <div class="grid min-h-0 flex-1 gap-3 lg:grid-cols-[minmax(0,1.95fr)_minmax(15rem,0.65fr)]">
+      <!--
+        Wide (≥1024): transcript | right rail side-by-side.
+        Narrow: stack with transcript as primary row; rail capped + scrolls.
+      -->
+      <div
+        class="grid min-h-0 min-w-0 flex-1 gap-2 sm:gap-3 max-lg:grid-rows-[minmax(0,1fr)_minmax(10.5rem,min(38vh,22rem))] lg:grid-cols-[minmax(0,1fr)_minmax(16rem,20rem)] lg:grid-rows-none xl:grid-cols-[minmax(0,1.95fr)_minmax(16rem,22rem)]"
+        data-testid="app-layout"
+      >
         <TranscriptPanel
+          class="min-h-0 min-w-0 overflow-hidden"
           :entries="transcript"
           :state="state"
           :agent-status="agentStatus"
@@ -659,7 +670,11 @@ function stopSpeaking() {
           </template>
         </TranscriptPanel>
 
-        <aside class="flex min-h-0 min-w-0 flex-col gap-3 overflow-hidden" :aria-label="t('app.controlsAria')">
+        <aside
+          class="flex min-h-0 min-w-0 flex-col gap-2 overflow-y-auto overscroll-contain sm:gap-3 lg:overflow-hidden short:gap-1.5"
+          :aria-label="t('app.controlsAria')"
+          data-testid="right-rail"
+        >
           <div class="shrink-0">
             <VoicePanel
               :state="state"
@@ -686,7 +701,7 @@ function stopSpeaking() {
           >
             <button
               id="feedback-tab"
-              class="min-h-9 flex-1 rounded-lg px-2 text-xs font-bold transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-cyan-800"
+              class="min-h-9 min-w-0 flex-1 truncate rounded-lg px-1.5 text-xs font-bold transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-cyan-800 sm:px-2"
               :class="activePanel === 'feedback' ? 'bg-cyan-900 text-white' : 'text-slate-600 hover:bg-slate-100'"
               type="button"
               role="tab"
@@ -698,7 +713,7 @@ function stopSpeaking() {
             </button>
             <button
               id="review-tab"
-              class="min-h-9 flex-1 rounded-lg px-2 text-xs font-bold transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-cyan-800"
+              class="min-h-9 min-w-0 flex-1 truncate rounded-lg px-1.5 text-xs font-bold transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-cyan-800 sm:px-2"
               :class="activePanel === 'review' ? 'bg-cyan-900 text-white' : 'text-slate-600 hover:bg-slate-100'"
               type="button"
               role="tab"
@@ -710,7 +725,7 @@ function stopSpeaking() {
             </button>
             <button
               id="workflow-tab"
-              class="min-h-9 flex-1 rounded-lg px-2 text-xs font-bold transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-cyan-800"
+              class="min-h-9 min-w-0 flex-1 truncate rounded-lg px-1.5 text-xs font-bold transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-cyan-800 sm:px-2"
               :class="activePanel === 'workflow' ? 'bg-cyan-900 text-white' : 'text-slate-600 hover:bg-slate-100'"
               type="button"
               role="tab"
@@ -725,7 +740,7 @@ function stopSpeaking() {
           <div
             v-if="activePanel === 'feedback'"
             id="feedback-panel"
-            class="min-h-0 flex-1 overflow-y-auto"
+            class="min-h-0 min-w-0 flex-1 overflow-y-auto overscroll-contain"
             role="tabpanel"
             aria-labelledby="feedback-tab"
           >
@@ -743,7 +758,7 @@ function stopSpeaking() {
           <div
             v-else-if="activePanel === 'review'"
             id="review-panel"
-            class="min-h-0 flex-1 overflow-y-auto"
+            class="min-h-0 min-w-0 flex-1 overflow-y-auto overscroll-contain"
             role="tabpanel"
             aria-labelledby="review-tab"
           >
@@ -752,7 +767,7 @@ function stopSpeaking() {
           <div
             v-else
             id="workflow-panel"
-            class="min-h-0 flex-1 overflow-y-auto"
+            class="min-h-0 min-w-0 flex-1 overflow-y-auto overscroll-contain"
             role="tabpanel"
             aria-labelledby="workflow-tab"
           >
@@ -762,7 +777,7 @@ function stopSpeaking() {
       </div>
 
       <footer
-        class="shrink-0 border-t border-slate-200 pt-2 text-[0.7rem] leading-4 text-slate-600"
+        class="shrink-0 truncate border-t border-slate-200 pt-1 text-[0.65rem] leading-4 text-slate-600 short:pt-0.5 sm:pt-1.5 sm:text-[0.7rem]"
         data-testid="recommend-only-footer"
       >
         {{ t("app.footer") }}

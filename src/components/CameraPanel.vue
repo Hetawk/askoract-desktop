@@ -256,23 +256,24 @@ function clearStill() {
     </div>
 
     <div
-      class="flex flex-col items-center"
-      :class="variant === 'circle' ? 'gap-1.5' : 'gap-3'"
+      class="flex min-w-0 flex-col items-center"
+      :class="variant === 'circle' ? 'gap-1 short:gap-0.5' : 'gap-3'"
     >
       <div
         class="relative overflow-hidden border border-slate-200 bg-slate-950"
         :class="
           variant === 'circle'
-            ? 'h-24 w-24 rounded-full shadow-sm ring-2 ring-cyan-800/20 sm:h-28 sm:w-28'
-            : 'w-full rounded-lg'
+            ? 'camera-circle shrink-0 rounded-full shadow-sm ring-2 ring-cyan-800/20'
+            : 'w-full min-w-0 rounded-lg'
         "
+        data-testid="camera-preview"
       >
         <h2 v-if="variant === 'circle'" id="camera-title" class="sr-only">{{ t("camera.title") }}</h2>
         <video
           ref="videoRef"
           class="h-full w-full object-cover"
           :class="[
-            variant === 'circle' ? 'h-24 w-24 sm:h-28 sm:w-28' : 'h-36 w-full sm:h-40',
+            variant === 'circle' ? 'absolute inset-0 h-full w-full' : 'h-36 w-full sm:h-40',
             previewActive ? 'opacity-100' : 'opacity-0 absolute inset-0',
           ]"
           playsinline
@@ -283,7 +284,7 @@ function clearStill() {
         <div
           v-if="!previewActive"
           class="flex h-full w-full flex-col items-center justify-center gap-1 bg-gradient-to-br from-slate-900 via-slate-800 to-slate-900 px-2 text-center"
-          :class="variant === 'circle' ? 'h-24 w-24 sm:h-28 sm:w-28' : 'h-36 sm:h-40'"
+          :class="variant === 'circle' ? 'absolute inset-0' : 'h-36 sm:h-40'"
           role="img"
           :aria-label="statusLabel"
         >

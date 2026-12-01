@@ -40,15 +40,16 @@ const waveformBars = Array.from({ length: 20 }, (_, index) => index);
 
 <template>
   <section
-    class="shrink-0 rounded-xl border border-slate-200 bg-white p-3 shadow-sm sm:p-4"
+    class="min-w-0 shrink-0 overflow-hidden rounded-xl border border-slate-200 bg-white p-2.5 shadow-sm short:p-2 sm:p-3.5 lg:p-4"
     aria-labelledby="voice-title"
+    data-testid="voice-panel"
   >
-    <div class="mb-2 flex items-center justify-between gap-2">
-      <h2 id="voice-title" class="m-0 text-sm font-bold tracking-tight text-slate-900">
+    <div class="mb-1.5 flex min-w-0 items-center justify-between gap-2 short:mb-1 sm:mb-2">
+      <h2 id="voice-title" class="m-0 min-w-0 truncate text-sm font-bold tracking-tight text-slate-900">
         {{ t("voice.title") }}
       </h2>
       <span
-        class="rounded-md border px-2 py-0.5 text-[0.68rem] font-semibold"
+        class="max-w-[58%] shrink-0 truncate rounded-md border px-2 py-0.5 text-[0.68rem] font-semibold"
         :class="
           agentStatus === 'listening'
             ? 'border-rose-200 bg-rose-50 text-rose-800'
@@ -63,13 +64,14 @@ const waveformBars = Array.from({ length: 20 }, (_, index) => index);
         role="status"
         aria-live="polite"
         data-testid="agent-status"
+        :title="agentStatusLabel"
       >
         {{ agentStatusLabel }}
       </span>
     </div>
 
     <div
-      class="voice-wave mb-2 flex min-h-[2.25rem] items-center justify-center gap-0.5 overflow-hidden rounded-lg border border-slate-100 bg-slate-50 px-2"
+      class="voice-wave mb-1.5 flex min-h-[1.75rem] items-center justify-center gap-0.5 overflow-hidden rounded-lg border border-slate-100 bg-slate-50 px-2 short:mb-1 short:min-h-[1.35rem] sm:mb-2 sm:min-h-[2.25rem]"
       :class="{
         'voice-wave-active':
           agentStatus === 'listening' || agentStatus === 'responding',
@@ -169,7 +171,7 @@ const waveformBars = Array.from({ length: 20 }, (_, index) => index);
     >
       {{ t("voice.talk") }}
     </button>
-    <p class="mb-0 mt-1.5 text-[0.65rem] leading-4 text-slate-500">
+    <p class="mb-0 mt-1.5 text-[0.65rem] leading-4 text-slate-500 short-xs:line-clamp-2">
       {{
         wakeSupported
           ? t("voice.wakePrefer", { phrase: wakePhrase })

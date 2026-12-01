@@ -39,21 +39,21 @@ const cueLabel = computed(() => {
 </script>
 
 <template>
-  <div class="grid grid-cols-1 gap-3 sm:gap-4">
+  <div class="grid min-w-0 grid-cols-1 gap-3 sm:gap-4">
     <section
-      class="rounded-xl border border-slate-200 border-t-[3px] border-t-cyan-800 bg-white p-3 shadow-sm sm:p-4"
+      class="min-w-0 overflow-hidden rounded-xl border border-slate-200 border-t-[3px] border-t-cyan-800 bg-white p-3 shadow-sm sm:p-4"
       aria-labelledby="recommendation-title"
     >
-      <div class="mb-3 flex items-start justify-between gap-3 sm:mb-4">
-        <div>
+      <div class="mb-3 flex min-w-0 items-start justify-between gap-2 sm:mb-4 sm:gap-3">
+        <div class="min-w-0">
           <p class="mb-1 text-[0.65rem] font-bold uppercase tracking-[0.12em] text-cyan-800">
             {{ t("review.outcome") }}
           </p>
-          <h2 id="recommendation-title" class="text-base font-bold tracking-tight text-slate-900">
+          <h2 id="recommendation-title" class="truncate text-base font-bold tracking-tight text-slate-900">
             {{ t("review.recommendation") }}
           </h2>
         </div>
-        <span class="rounded-lg border border-emerald-200 bg-emerald-50 px-2.5 py-1 text-xs font-extrabold tracking-wider text-emerald-900 sm:px-3 sm:text-sm">
+        <span class="shrink-0 rounded-lg border border-emerald-200 bg-emerald-50 px-2 py-1 text-xs font-extrabold tracking-wider text-emerald-900 sm:px-3 sm:text-sm">
           {{ recommendationLabel }}
         </span>
       </div>
@@ -82,22 +82,22 @@ const cueLabel = computed(() => {
           {{ t("review.evidenceTitle") }}
         </h2>
       </div>
-      <dl class="divide-y divide-slate-100">
-        <div class="flex justify-between gap-4 py-3 first:pt-0">
-          <dt class="text-sm text-slate-600">{{ t("review.referral") }}</dt>
-          <dd class="m-0 text-right text-sm font-semibold text-amber-800">{{ t("review.notSupplied") }}</dd>
+      <dl class="min-w-0 divide-y divide-slate-100">
+        <div class="flex min-w-0 justify-between gap-3 py-3 first:pt-0 sm:gap-4">
+          <dt class="min-w-0 shrink text-sm text-slate-600">{{ t("review.referral") }}</dt>
+          <dd class="m-0 min-w-0 break-words text-right text-sm font-semibold text-amber-800">{{ t("review.notSupplied") }}</dd>
         </div>
-        <div class="flex justify-between gap-4 py-3">
-          <dt class="text-sm text-slate-600">{{ t("review.supporting") }}</dt>
-          <dd class="m-0 text-right text-sm font-semibold text-slate-700">{{ t("review.notIncluded") }}</dd>
+        <div class="flex min-w-0 justify-between gap-3 py-3 sm:gap-4">
+          <dt class="min-w-0 shrink text-sm text-slate-600">{{ t("review.supporting") }}</dt>
+          <dd class="m-0 min-w-0 break-words text-right text-sm font-semibold text-slate-700">{{ t("review.notIncluded") }}</dd>
         </div>
-        <div class="flex justify-between gap-4 py-3">
-          <dt class="text-sm text-slate-600">{{ t("review.dataSource") }}</dt>
-          <dd class="m-0 text-right text-sm font-semibold text-slate-700">{{ evidenceSource }}</dd>
+        <div class="flex min-w-0 justify-between gap-3 py-3 sm:gap-4">
+          <dt class="min-w-0 shrink text-sm text-slate-600">{{ t("review.dataSource") }}</dt>
+          <dd class="m-0 min-w-0 break-words text-right text-sm font-semibold text-slate-700">{{ evidenceSource }}</dd>
         </div>
-        <div v-if="cameraQualityCue" class="flex justify-between gap-4 py-3 last:pb-0">
-          <dt class="text-sm text-slate-600">{{ t("review.cameraCue") }}</dt>
-          <dd class="m-0 max-w-[14rem] text-right text-sm font-semibold text-amber-900">
+        <div v-if="cameraQualityCue" class="flex min-w-0 justify-between gap-3 py-3 last:pb-0 sm:gap-4">
+          <dt class="min-w-0 shrink text-sm text-slate-600">{{ t("review.cameraCue") }}</dt>
+          <dd class="m-0 max-w-[60%] min-w-0 break-words text-right text-sm font-semibold text-amber-900">
             {{ cueLabel }}
           </dd>
         </div>

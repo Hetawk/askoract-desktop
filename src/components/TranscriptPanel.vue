@@ -89,15 +89,19 @@ const statusTone = computed(() => {
 
 <template>
   <section
-    class="flex min-h-0 flex-col rounded-xl border border-slate-200 bg-white p-3 shadow-sm sm:p-4"
+    class="flex min-h-0 min-w-0 flex-col overflow-hidden rounded-xl border border-slate-200 bg-white p-2.5 shadow-sm sm:p-3.5 lg:p-4 short:p-2"
     aria-labelledby="transcript-title"
+    data-testid="transcript-panel"
   >
-    <div class="mb-2 flex shrink-0 items-center justify-between gap-2">
-      <h2 id="transcript-title" class="m-0 text-base font-bold tracking-tight text-slate-900 sm:text-lg">
+    <div class="mb-1.5 flex shrink-0 items-center justify-between gap-2 short:mb-1 sm:mb-2">
+      <h2
+        id="transcript-title"
+        class="m-0 min-w-0 truncate text-base font-bold tracking-tight text-slate-900 sm:text-lg"
+      >
         {{ t("transcript.title") }}
       </h2>
       <span
-        class="max-w-[12rem] truncate rounded-md border px-2 py-0.5 text-[0.68rem] font-semibold sm:max-w-[14rem]"
+        class="max-w-[40%] shrink-0 truncate rounded-md border px-2 py-0.5 text-[0.68rem] font-semibold sm:max-w-[14rem]"
         :class="statusTone"
         role="status"
         aria-live="polite"
@@ -107,17 +111,18 @@ const statusTone = computed(() => {
       </span>
     </div>
 
-    <div class="mb-2 flex shrink-0 justify-center">
+    <div class="mb-1.5 flex shrink-0 justify-center short:mb-1 sm:mb-2">
       <slot name="camera" />
     </div>
 
     <div
       ref="transcriptLog"
-      class="flex min-h-[10rem] flex-1 flex-col space-y-2.5 overflow-y-auto rounded-lg border border-slate-100 bg-slate-50/80 p-3 sm:min-h-[16rem] sm:p-4"
+      class="flex min-h-0 min-w-0 flex-1 flex-col space-y-2.5 overflow-y-auto overscroll-contain rounded-lg border border-slate-100 bg-slate-50/80 p-2.5 sm:min-h-[8rem] sm:p-3.5 lg:min-h-[12rem] lg:p-4 short:min-h-0 short:p-2"
       role="log"
       aria-live="polite"
       aria-relevant="additions text"
       :aria-label="t('transcript.logAria')"
+      data-testid="transcript-log"
     >
       <p
         v-if="entries.length === 0 && !draftText"
@@ -189,10 +194,10 @@ const statusTone = computed(() => {
     </div>
 
     <div
-      class="mt-2 shrink-0 rounded-lg border border-slate-200 bg-white p-2.5"
+      class="mt-1.5 shrink-0 rounded-lg border border-slate-200 bg-white p-2 short:mt-1 short:p-1.5 sm:mt-2 sm:p-2.5"
       aria-labelledby="draft-title"
     >
-      <div class="mb-1.5 flex flex-wrap items-center justify-between gap-2">
+      <div class="mb-1 flex flex-wrap items-center justify-between gap-2 short:mb-0.5 sm:mb-1.5">
         <h3 id="draft-title" class="m-0 text-xs font-bold text-slate-900">
           {{ t("transcript.draftTitle") }}
         </h3>
@@ -203,7 +208,7 @@ const statusTone = computed(() => {
       <label class="sr-only" for="transcript-draft">{{ t("transcript.draftLabel") }}</label>
       <textarea
         id="transcript-draft"
-        class="min-h-[3.5rem] w-full resize-y rounded-md border border-slate-300 bg-slate-50 px-2.5 py-1.5 text-sm leading-6 text-slate-900 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-cyan-800 disabled:cursor-not-allowed disabled:bg-slate-100 disabled:text-slate-500"
+        class="min-h-[2.75rem] w-full min-w-0 resize-y rounded-md border border-slate-300 bg-slate-50 px-2.5 py-1.5 text-sm leading-6 text-slate-900 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-cyan-800 disabled:cursor-not-allowed disabled:bg-slate-100 disabled:text-slate-500 short:min-h-[2.25rem] sm:min-h-[3.25rem]"
         :value="draftText"
         :disabled="!reviewEnabled"
         rows="2"

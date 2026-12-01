@@ -57,20 +57,20 @@ const statusCopy = computed(() => {
 
 <template>
   <section
-    class="rounded-xl border border-slate-200 bg-white p-3 shadow-sm sm:p-4"
+    class="min-w-0 overflow-hidden rounded-xl border border-slate-200 bg-white p-3 shadow-sm sm:p-4"
     aria-labelledby="feedback-title"
   >
-    <div class="mb-3">
+    <div class="mb-3 min-w-0">
       <p class="mb-1 text-[0.65rem] font-bold uppercase tracking-[0.12em] text-cyan-800">
         {{ t("feedback.eyebrow") }}
       </p>
-      <h2 id="feedback-title" class="text-base font-bold tracking-tight text-slate-900">
+      <h2 id="feedback-title" class="truncate text-base font-bold tracking-tight text-slate-900">
         {{ t("feedback.title") }}
       </h2>
     </div>
 
     <div
-      class="mb-3 rounded-lg border p-3"
+      class="mb-3 min-w-0 rounded-lg border p-3"
       :class="
         apiStatus === 'connected'
           ? 'border-emerald-200 bg-emerald-50 text-emerald-900'
@@ -81,8 +81,8 @@ const statusCopy = computed(() => {
       role="status"
       aria-live="polite"
     >
-      <div class="flex flex-wrap items-center justify-between gap-2">
-        <span class="text-xs font-semibold">
+      <div class="flex min-w-0 flex-wrap items-center justify-between gap-2">
+        <span class="min-w-0 flex-1 break-words text-xs font-semibold">
           {{
             apiStatus === "connected"
               ? t("api.connected")

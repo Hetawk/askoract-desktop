@@ -1,4 +1,43 @@
-import { expect, test } from "@playwright/test";
+import { expect, test, type Page } from "@playwright/test";
+
+const VIEWPORTS = [
+  { name: "desktop-1280x800", width: 1280, height: 800 },
+  { name: "laptop-1024x700", width: 1024, height: 700 },
+  { name: "narrow-900x640", width: 900, height: 640 },
+  { name: "short-1280x600", width: 1280, height: 600 },
+  { name: "compact-640x720", width: 640, height: 720 },
+] as const;
+
+async function assertNoHorizontalOverflow(page: Page) {
+  const metrics = await page.evaluate(() => {
+    const doc = document.documentElement;
+    const body = document.body;
+    return {
+      scrollWidth: Math.max(doc.scrollWidth, body.scrollWidth),
+      clientWidth: doc.clientWidth,
+    };
+  });
+  expect(
+    metrics.scrollWidth,
+    `horizontal overflow: scrollWidth=${metrics.scrollWidth} clientWidth=${metrics.clientWidth}`,
+  ).toBeLessThanOrEqual(metrics.clientWidth + 1);
+}
+
+async function assertCriticalRegions(page: Page) {
+  await expect(page.getByTestId("app-header")).toBeVisible();
+  await expect(page.getByTestId("language-switcher")).toBeVisible();
+  await expect(page.getByTestId("talk")).toBeVisible();
+  await expect(page.getByTestId("agent-status")).toBeVisible();
+  await expect(page.getByTestId("transcript-panel")).toBeVisible();
+  await expect(page.getByTestId("transcript-log")).toBeVisible();
+  await expect(page.getByTestId("right-rail")).toBeVisible();
+  await expect(page.getByTestId("voice-panel")).toBeVisible();
+  await expect(
+    page.getByTestId("start-camera").or(page.getByTestId("stop-camera")),
+  ).toBeVisible();
+  await expect(page.getByTestId("recommend-only-footer")).toBeVisible();
+  await expect(page.getByRole("tab", { name: /Response|回复/ })).toBeVisible();
+}
 
 test.describe("AskOrAct Desktop UI", () => {
   test.beforeEach(async ({ page }) => {
@@ -32,21 +71,43 @@ test.describe("AskOrAct Desktop UI", () => {
     await expect(page.getByRole("heading", { name: "Live transcript" })).toBeVisible();
   });
 
-  test("critical controls stay present at 1280×800 and a narrower width", async ({ page }) => {
-    await page.setViewportSize({ width: 1280, height: 800 });
-    await expect(page.getByTestId("language-switcher")).toBeVisible();
-    await expect(page.getByTestId("talk")).toBeVisible();
-    await expect(page.getByTestId("agent-status")).toBeVisible();
-    await expect(page.getByTestId("start-camera").or(page.getByTestId("stop-camera"))).toBeVisible();
-    await expect(page.getByTestId("recommend-only-footer")).toBeVisible();
-    await expect(page.getByRole("tab", { name: "Response" })).toBeVisible();
+  for (const vp of VIEWPORTS) {
+    test(`responsive: no horizontal overflow + key regions at ${vp.name}`, async ({
+      page,
+    }) => {
+      await page.setViewportSize({ width: vp.width, height: vp.height });
+      await assertCriticalRegions(page);
+      await assertNoHorizontalOverflow(page);
 
-    await page.setViewportSize({ width: 900, height: 720 });
-    await expect(page.getByTestId("talk")).toBeVisible();
-    await expect(page.getByTestId("agent-status")).toBeVisible();
-    await expect(page.getByTestId("language-switcher")).toBeVisible();
-    await expect(page.locator("main")).toBeVisible();
-  });
+      // Side-by-side from lg (1024+); stacked below.
+      const layout = page.getByTestId("app-layout");
+      const box = await layout.boundingBox();
+      expect(box).not.toBeNull();
+      if (box) {
+        expect(box.width).toBeLessThanOrEqual(vp.width + 1);
+        expect(box.height).toBeGreaterThan(80);
+      }
+
+      const geometry = await page.evaluate(() => {
+        const transcript = document.querySelector("[data-testid='transcript-panel']");
+        const rail = document.querySelector("[data-testid='right-rail']");
+        if (!transcript || !rail) {
+          return null;
+        }
+        const t = transcript.getBoundingClientRect();
+        const r = rail.getBoundingClientRect();
+        const sideBySide =
+          Math.abs(t.top - r.top) < 48 && r.left >= t.right - 4;
+        return { sideBySide, tTop: t.top, rTop: r.top, tRight: t.right, rLeft: r.left };
+      });
+      expect(geometry).not.toBeNull();
+      if (vp.width >= 1024) {
+        expect(geometry?.sideBySide).toBe(true);
+      } else {
+        expect(geometry?.sideBySide).toBe(false);
+      }
+    });
+  }
 
   test("wake status label stays stable while idle (no thrashing)", async ({ page }) => {
     const status = page.getByTestId("agent-status");
