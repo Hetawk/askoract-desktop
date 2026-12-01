@@ -1,5 +1,7 @@
-#Requires -Version 5.1
+﻿#Requires -Version 5.1
+# Deprecated alias → ./commands build
 $ErrorActionPreference = "Stop"
 Set-Location -LiteralPath $PSScriptRoot
-& node (Join-Path $PSScriptRoot "run\build.mjs") @args
+$forward = @("build") + @($args)
+& node (Join-Path $PSScriptRoot "run\commands.mjs") @forward
 exit $LASTEXITCODE

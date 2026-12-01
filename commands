@@ -1,5 +1,6 @@
 #!/bin/sh
-# Thin Unix entry → shared Node launcher (see run/commands.mjs).
+# Unix / Git Bash entry → shared Node orchestrator (run/commands.mjs).
+# On Windows PowerShell, ./commands resolves to commands.ps1 instead of this file.
 set -eu
 cd "$(dirname "$0")"
 exec node ./run/commands.mjs "$@"

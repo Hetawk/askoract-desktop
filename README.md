@@ -20,41 +20,40 @@ Install the JavaScript dependencies from this directory:
 npm install
 ```
 
-### Launch (any OS)
+### Launch and build (any OS)
 
-One entry point: **`./commands`**. Implementation lives under `run/`; root stubs
-all call `node run/commands.mjs`.
-
-| Shell | Command |
-|---|---|
-| macOS / Linux (bash, zsh) | `./commands` |
-| Windows PowerShell | `.\commands` |
-| Windows cmd | `.\commands` or `commands` |
-| Git Bash on Windows | `./commands` or `./commands.cmd` |
-| npm (any OS) | `npm run start` |
-
-On Windows, `.\commands` resolves via PATHEXT to `commands.cmd` (or
-`commands.ps1` in PowerShell) — not the extensionless Unix stub — so it does
-not open the “Select an app” picker. Explicit equivalents: `.\commands.cmd`,
-`.\commands.ps1`.
+One entry point on every OS: **`./commands`**. Root stubs call
+`node run/commands.mjs` (subcommands below). Same strings on Windows
+PowerShell, macOS, and Linux.
 
 | Goal | Command |
 |---|---|
-| **Recommended:** API + UI | `./commands` / `.\commands` / `npm run start` |
-| API + Vite (browser) | `./commands --vite` / `npm run start:vite` (Windows default) |
-| API + native Tauri window | `./commands --tauri` / `npm run start:tauri` (Unix default) |
-| API only | `./commands-backend` / `.\commands-backend` / `npm run backend` |
-| Release installer | `./commands-build` / `.\commands-build` / `npm run build:installer` |
+| API + UI (default) | `./commands` |
+| Same, explicit | `./commands dev` |
+| API + Vite (browser) | `./commands --vite` |
+| API + native Tauri window | `./commands --tauri` |
+| API only | `./commands backend` |
+| Release installer | `./commands build` |
+| Frontend check | `./commands check` |
+| Help | `./commands --help` |
+
+Also: `npm run start` → `node run/commands.mjs`. Optional npm aliases:
+`start:vite`, `start:tauri`, `backend`, `build:installer`.
+
+On Windows PowerShell, `./commands` resolves to `commands.ps1` (not the
+extensionless Unix stub), so it does not open the “Select an app” picker.
+`commands.cmd` covers cmd.exe. Git Bash / macOS / Linux use the extensionless
+`commands` shell stub.
 
 Default frontend: **Vite** on Windows at <http://127.0.0.1:1420> (works without
 Rust/libclang); **Tauri** on macOS/Linux. Pass `--tauri` or `--vite` to override.
 
 The launcher reuses a healthy local feedback API or starts it via
-`run/backend.mjs` → `scripts/run_backend.py` (allowlisted env from
-`desktop/.env`, then parent `.env`). When the desktop process exits, it stops
-only a backend it started. The Tauri path also removes the development-only
-Rust build cache; it does not remove release installers. Do not start a second
-Vite server on port 1420 at the same time.
+`./commands backend` → `run/backend.mjs` → `scripts/run_backend.py`
+(allowlisted env from `desktop/.env`, then parent `.env`). When the desktop
+process exits, it stops only a backend it started. The Tauri path also removes
+the development-only Rust build cache; it does not remove release installers.
+Do not start a second Vite server on port 1420 at the same time.
 
 To run only the frontend in a browser (no API launcher):
 
@@ -73,7 +72,7 @@ Native builds require Rust/Cargo and the platform's Tauri prerequisites. If
 error, use the Vite path above for UI work and install the Tauri prerequisites
 before retrying the native window.
 
-To build a release installer, run `./commands-build` / `.\commands-build` (or
+To build a release installer, run `./commands build` (or
 `npm run build:installer`). The script keeps the installer available while you
 install and close the app; press Enter in that terminal to remove the generated
 Tauri and frontend build outputs. If you stop before confirming, the installer
@@ -131,7 +130,7 @@ For local development (API + desktop + camera):
 
 1. Copy `.env.example` to `.env` and paste real `QWEN_*` values yourself.
    Keep `.env` private; never paste secret values into source files, chat, or logs.
-   `commands-backend` / `run/backend.mjs` loads allowlisted names from
+   `./commands backend` / `run/backend.mjs` loads allowlisted names from
    `desktop/.env` first, then the parent `askoract/.env` for any still-unset
    keys (via `scripts/run_backend.py`). Prefer putting demo Qwen credentials in
    `desktop/.env`.
@@ -141,20 +140,20 @@ For local development (API + desktop + camera):
    - Windows: `py -3 -m venv .venv` then
      `.\.venv\Scripts\python.exe -m pip install -e ".[api,database]"`
 3. Optionally verify config without printing secrets (from `desktop/`):
-   - `./commands-backend --check-config` / `.\commands-backend --check-config`
+   - `./commands backend --check-config`
    - Or: `npm run backend -- --check-config`
    Booleans only; exit `0` when `QWEN_API_URL` and `QWEN_API_KEY` are set.
    `GET /health` also reports `qwen_feedback_configured` as a boolean.
-4. From `desktop/`, run `./commands` / `.\commands` / `npm run start`.
+4. From `desktop/`, run `./commands` / `npm run start`.
    It starts the local API if one is not already responding. To run only the
-   API, use `./commands-backend` / `.\commands-backend` or `npm run backend`.
+   API, use `./commands backend` or `npm run backend`.
 5. Open <http://127.0.0.1:1420> (Windows Vite default) or the Tauri window.
    Camera works via `getUserMedia` on localhost / desktop even when the Whisper
    native build is blocked — use **Start camera** / **Stop camera** (never
    ambient). Capture still runs a local quality cue; vision API upload is not
    enabled in this build.
 6. To apply the additive, metadata-only PostgreSQL schema, run
-   `./commands-backend --migrate` / `.\commands-backend --migrate`.
+   `./commands backend --migrate`.
    The migration is not automatic.
 
 The development API binds to `127.0.0.1:8765`; do not expose this unauthenticated

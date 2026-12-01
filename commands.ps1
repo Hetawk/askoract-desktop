@@ -1,13 +1,18 @@
 ﻿#Requires -Version 5.1
 <#
 .SYNOPSIS
-  Thin PowerShell stub → shared Node launcher (run/commands.mjs).
+  Windows PowerShell entry for ./commands → run/commands.mjs
+
+.DESCRIPTION
+  PowerShell resolves ./commands to this script (not the extensionless Unix
+  stub), so the "Select an app" picker does not appear.
+
 .EXAMPLE
-  .\commands
+  ./commands
 .EXAMPLE
-  .\commands --tauri
+  ./commands build
 .EXAMPLE
-  npm run start
+  ./commands backend --check-config
 #>
 $ErrorActionPreference = "Stop"
 Set-Location -LiteralPath $PSScriptRoot

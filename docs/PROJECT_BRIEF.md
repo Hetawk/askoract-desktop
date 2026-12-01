@@ -158,12 +158,13 @@ not imply the physical robot is moving.
 - The development launcher starts or reuses the loopback API and cleans only
   its development Rust build cache after exit (Tauri path). Release installers
   are retained until the user installs and closes the app, then cleaned on
-  confirmation. Launch is unified: root `./commands` / `.\commands` (and
-  `commands.cmd` / `commands.ps1` stubs) all call `node run/commands.mjs`.
-  On Windows, PATHEXT resolves `.\commands` to the `.cmd`/`.ps1` stub so the
-  extensionless Unix file does not open an “Open with” picker. Default Windows
-  frontend is Vite at `http://127.0.0.1:1420` when Tauri/libclang is
-  unavailable; `--tauri` / `npm run start:tauri` selects the native window.
+  confirmation. Launch and build share one entry on every OS: `./commands`
+  (dev default), `./commands build`, `./commands backend`, with stubs
+  (`commands.ps1` / `commands.cmd` / Unix `commands`) calling
+  `node run/commands.mjs`. On Windows PowerShell, `./commands` resolves to
+  `commands.ps1` so the extensionless Unix stub does not open an “Open with”
+  picker. Default Windows frontend is Vite at `http://127.0.0.1:1420` when
+  Tauri/libclang is unavailable; `--tauri` selects the native window.
   Cross-platform: `npm run start` → `run/commands.mjs`.
 - Feedback can be spoken only after a separate user click using the system
   voice when supported; speech playback is not automatic and is not generated

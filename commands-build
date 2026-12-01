@@ -1,5 +1,5 @@
 #!/bin/sh
-# Thin Unix entry → shared Node release build launcher.
+# Deprecated alias → ./commands build
 set -eu
 cd "$(dirname "$0")"
-exec node ./run/build.mjs "$@"
+exec node ./run/commands.mjs build "$@"

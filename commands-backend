@@ -1,5 +1,5 @@
 #!/bin/sh
-# Thin Unix entry → shared Node backend launcher.
+# Deprecated alias → ./commands backend
 set -eu
 cd "$(dirname "$0")"
-exec node ./run/backend.mjs "$@"
+exec node ./run/commands.mjs backend "$@"
