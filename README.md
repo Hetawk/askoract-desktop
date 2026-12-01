@@ -116,6 +116,34 @@ Tauri and frontend build outputs. If you stop before confirming, the installer
 remains available. The Whisper model and other per-user app data are outside
 these build directories and are not removed.
 
+### Syncing and publishing desktop changes
+
+The desktop client has its own repository and GitHub identity. Run these
+commands from the `desktop/` repository root, review `git status` before
+staging, and stage only the intended desktop files:
+
+```sh
+gsu hetawk
+git fetch origin
+git pull --ff-only origin main
+./commands check
+git add <reviewed-desktop-files>
+git commit -m "Describe the desktop change"
+git push origin main
+```
+
+Pushing `main` runs CI; it does not publish installers. After the versions in
+`package.json`, `src-tauri/tauri.conf.json`, and `src-tauri/Cargo.toml` agree
+and checks pass, push a matching version tag to start the release workflow:
+
+```sh
+git tag v0.1.1
+git push origin v0.1.1
+```
+
+Replace `v0.1.1` with the new version before running those tag commands. The
+tagged workflow builds and publishes the installers and signed updater assets.
+
 ### CI and publishing desktop downloads
 
 Pushes and pull requests to `main` run frontend checks and native Rust tests on
@@ -127,10 +155,20 @@ and Intel DMGs, a Windows x64 installer, and Linux x64 and ARM64 AppImages,
 then publishes them with SHA-256 checksums in this repository's GitHub Release.
 
 The release also publishes the signed Tauri updater bundles and `latest.json`.
-Before creating a release, add the contents of the private updater key as the
-desktop repository's `TAURI_SIGNING_PRIVATE_KEY` GitHub Actions secret. If the
-key is encrypted, also set `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`. Keep the key
-outside the repository and never paste it into source files, logs, or chat.
+Keep the private updater key outside the repository. To set or replace the
+GitHub Actions secret without printing the key, switch to the desktop identity
+and pipe the key file into GitHub CLI:
+
+```sh
+gsu hetawk
+gh secret set TAURI_SIGNING_PRIVATE_KEY \
+  --repo Hetawk/askoract-desktop \
+  < "$HOME/.tauri/askoract-updater.key"
+```
+
+The secret name must be exactly `TAURI_SIGNING_PRIVATE_KEY`. If using an
+encrypted key, also set `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`. Never paste the
+private key into source files, logs, or chat.
 
 The website's Downloads page reads published releases from this repository;
 installer files appear there automatically after the GitHub Release is
