@@ -27,16 +27,28 @@ vi.mock("./services/voice", () => ({
   subscribeToVoiceUpdates: mocks.subscribeToVoiceUpdates,
 }));
 
+vi.mock("./services/wakePhrase", async () => {
+  const actual = await vi.importActual<typeof import("./services/wakePhrase")>(
+    "./services/wakePhrase",
+  );
+  return {
+    ...actual,
+    isWakeSpeechAvailable: () => false,
+  };
+});
+
 import App from "./App.vue";
 
-describe("feedback request lifecycle", () => {
+describe("auto feedback request lifecycle", () => {
   let sendVoiceUpdate: ((update: VoiceUpdate) => void) | undefined;
 
   beforeEach(() => {
     vi.clearAllMocks();
     sendVoiceUpdate = undefined;
     mocks.checkDemoApi.mockResolvedValue(true);
-    mocks.hasLocalWhisperModel.mockResolvedValue(false);
+    mocks.hasLocalWhisperModel.mockResolvedValue(true);
+    mocks.startVoiceCapture.mockResolvedValue(undefined);
+    mocks.stopVoiceCapture.mockResolvedValue(undefined);
     mocks.subscribeToVoiceUpdates.mockImplementation(
       async (onUpdate: (update: VoiceUpdate) => void) => {
         sendVoiceUpdate = onUpdate;
@@ -51,18 +63,38 @@ describe("feedback request lifecycle", () => {
   ) {
     sendVoiceUpdate?.({ state: "listening", text });
     await flushPromises();
-    sendVoiceUpdate?.({ state: "idle" });
-    await flushPromises();
-    expect(wrapper.text()).toContain(text);
-    await wrapper.get("#transcript-draft").setValue(text);
     await wrapper
       .findAll("button")
-      .find((button) => button.text().includes("Confirm draft"))!
+      .find((button) => button.text().includes("End turn"))!
       .trigger("click");
+    await flushPromises();
+    sendVoiceUpdate?.({ state: "idle" });
     await flushPromises();
   }
 
-  it("shows a response for the submitted transcript when more words arrive while waiting", async () => {
+  it("auto-requests feedback after a completed turn without a consent checkbox", async () => {
+    mocks.requestDemoFeedback.mockResolvedValue({
+      feedback: "Recommend asking for the missing referral details.",
+      model: "qwen-demo",
+    });
+
+    const wrapper = mount(App);
+    await flushPromises();
+    expect(mocks.subscribeToVoiceUpdates).toHaveBeenCalledTimes(1);
+    expect(wrapper.find('input[type="checkbox"]').exists()).toBe(false);
+
+    await completeTurnWithTranscript(
+      wrapper,
+      "Please clarify this referral question for the team.",
+    );
+
+    expect(mocks.requestDemoFeedback).toHaveBeenCalledWith(
+      "Please clarify this referral question for the team.",
+    );
+    expect(wrapper.text()).toContain("Recommend asking for the missing referral details.");
+  });
+
+  it("ignores stray transcript chunks while a response is in progress", async () => {
     let finishRequest:
       | ((result: { feedback: string; model: string }) => void)
       | undefined;
@@ -74,83 +106,62 @@ describe("feedback request lifecycle", () => {
 
     const wrapper = mount(App);
     await flushPromises();
-    expect(mocks.subscribeToVoiceUpdates).toHaveBeenCalledTimes(1);
-    expect(sendVoiceUpdate).toBeDefined();
-    expect(wrapper.text()).toContain("Local feedback API connected");
 
-    await completeTurnWithTranscript(wrapper, "First synthetic sentence for feedback.");
-
-    await wrapper.get('input[type="checkbox"]').setValue(true);
-    expect(
-      (wrapper.get("#request-feedback").element as HTMLButtonElement).disabled,
-    ).toBe(false);
-    await wrapper.get("#request-feedback").trigger("click");
+    await completeTurnWithTranscript(wrapper, "First clear sentence for feedback request.");
     expect(mocks.requestDemoFeedback).toHaveBeenCalledWith(
-      "First synthetic sentence for feedback.",
+      "First clear sentence for feedback request.",
     );
 
     sendVoiceUpdate?.({ state: "idle", text: "Another sentence arrives after submit." });
     await flushPromises();
+    expect(wrapper.text()).not.toContain("Another sentence arrives after submit.");
+
     finishRequest?.({
-      feedback: "Synthetic communication feedback.",
+      feedback: "Recommend abstaining until context arrives.",
       model: "qwen-demo",
     });
     await flushPromises();
 
-    expect(wrapper.text()).toContain("Synthetic communication feedback.");
-    expect(wrapper.text()).toContain("This response is based on an earlier transcript.");
-    expect(wrapper.text()).toContain("you do not need to re-record");
+    expect(wrapper.text()).toContain("Recommend abstaining until context arrives.");
     expect(mocks.requestDemoFeedback).toHaveBeenCalledTimes(1);
   });
 
-  it("blocks feedback while listening and requires stop plus draft review", async () => {
+  it("blocks feedback while listening and unlocks after End turn", async () => {
     const wrapper = mount(App);
     await flushPromises();
 
     sendVoiceUpdate?.({
       state: "listening",
-      text: "Synthetic listening transcript that should not submit yet.",
+      text: "Listening transcript that should not submit yet.",
     });
     await flushPromises();
 
-    expect(wrapper.text()).toContain("Stop listening to end your turn");
+    expect(wrapper.text()).toMatch(/Finish speaking|Listening/i);
     expect(
       (wrapper.get("#request-feedback").element as HTMLButtonElement).disabled,
     ).toBe(true);
 
-    mocks.stopVoiceCapture.mockResolvedValue(undefined);
     await wrapper
       .findAll("button")
-      .find((button) => button.text().includes("Stop listening"))!
+      .find((button) => button.text().includes("End turn"))!
       .trigger("click");
     expect(mocks.stopVoiceCapture).toHaveBeenCalledTimes(1);
     sendVoiceUpdate?.({ state: "idle" });
     await flushPromises();
 
-    expect(wrapper.text()).toMatch(/Review before feedback|review transcript/i);
-    await wrapper
-      .findAll("button")
-      .find((button) => button.text().includes("Confirm draft"))!
-      .trigger("click");
-    await flushPromises();
-    expect(wrapper.text()).toContain("Transcript draft confirmed");
+    expect(mocks.requestDemoFeedback).toHaveBeenCalled();
   });
 
-  it("rejects too-short draft text with a clear validation message", async () => {
+  it("rejects too-short draft text with a clear validation message on retry", async () => {
     const wrapper = mount(App);
     await flushPromises();
 
     await wrapper.get("#transcript-draft").setValue("too short");
-    await wrapper
-      .findAll("button")
-      .find((button) => button.text().includes("Confirm draft"))!
-      .trigger("click");
+    await wrapper.get("#request-feedback").trigger("click");
     await flushPromises();
 
     expect(wrapper.text()).toMatch(/at least 3 words/i);
-    expect(
-      (wrapper.get("#request-feedback").element as HTMLButtonElement).disabled,
-    ).toBe(true);
+    expect(mocks.requestDemoFeedback).not.toHaveBeenCalled();
   });
 
   it("rechecks the local API after the user asks to retry the connection", async () => {
@@ -160,7 +171,7 @@ describe("feedback request lifecycle", () => {
 
     const wrapper = mount(App);
     await flushPromises();
-    expect(wrapper.text()).toContain("Local feedback API not connected");
+    expect(wrapper.text()).toContain("Local API not connected");
 
     await wrapper
       .get('[aria-label="Retry local feedback API connection"]')
@@ -169,25 +180,28 @@ describe("feedback request lifecycle", () => {
 
     expect(mocks.checkDemoApi).toHaveBeenCalledTimes(2);
     expect(wrapper.text()).toContain("Local API connected");
-    expect(wrapper.text()).toContain("Local feedback API connected");
   });
 
-  it("preserves draft confirmation when Start listening fails", async () => {
+  it("keeps the draft when Talk fails to start Whisper", async () => {
     mocks.startVoiceCapture.mockRejectedValue(new Error("no mic"));
     const wrapper = mount(App);
     await flushPromises();
 
-    await completeTurnWithTranscript(wrapper, "Confirmed synthetic sentence for draft retention.");
-    expect(wrapper.text()).toContain("Transcript draft confirmed");
+    await wrapper
+      .get("#transcript-draft")
+      .setValue("Confirmed sentence kept when talk fails to start.");
+    await flushPromises();
 
     await wrapper
       .findAll("button")
-      .find((button) => button.text().trim() === "Start listening")!
+      .find((button) => button.text().trim() === "Talk")!
       .trigger("click");
     await flushPromises();
 
     expect(mocks.startVoiceCapture).toHaveBeenCalled();
-    expect(wrapper.text()).toContain("Transcript draft confirmed");
-    expect(wrapper.text()).toContain("Voice unavailable for a new turn");
+    expect((wrapper.get("#transcript-draft").element as HTMLTextAreaElement).value).toContain(
+      "Confirmed sentence kept",
+    );
+    expect(wrapper.text()).toContain("Voice unavailable");
   });
 });

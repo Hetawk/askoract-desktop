@@ -32,7 +32,7 @@ export function describeCameraError(error: unknown): {
       return {
         state: "denied",
         message:
-          "Camera permission was denied. Allow AskOrAct Desktop in System Settings, then select Start camera.",
+          "Camera permission was denied. Allow AskOrAct Desktop in System Settings, then turn the camera back on.",
       };
     case "NotFoundError":
     case "DevicesNotFoundError":
@@ -65,14 +65,16 @@ export function describeCameraError(error: unknown): {
 }
 
 /**
- * Consent gate: Start camera is an explicit user action; never auto-start.
- * Vision/API upload requires a separate confirmed action (not ambient).
+ * Camera may auto-start on load (hospital-style sensing) or via an explicit control.
+ * Vision/API upload still requires a separate confirmed action (not ambient upload).
  */
 export function canStartCamera(opts: {
   state: CameraSessionState;
-  userGesture: boolean;
+  userGesture?: boolean;
+  allowAutoStart?: boolean;
 }): boolean {
-  return opts.userGesture && (opts.state === "off" || opts.state === "error" || opts.state === "denied");
+  const allowed = Boolean(opts.userGesture || opts.allowAutoStart);
+  return allowed && (opts.state === "off" || opts.state === "error" || opts.state === "denied");
 }
 
 export function canStopCamera(opts: {
@@ -135,8 +137,8 @@ export async function startCameraStream(): Promise<CameraStartResult> {
 }
 
 /**
- * Lightweight local heuristics for Paper 4-style “noisy input → recapture” demos.
- * Not a clinical quality model; results are synthetic/demo evidence only.
+ * Lightweight local heuristics for Paper 4-style noisy-input → recapture cues.
+ * Not a clinical quality model; recommendations remain display-only.
  */
 export function analyzeFrameQuality(
   imageData: ImageData,
@@ -209,11 +211,11 @@ function buildCue(
   capturedAt: number,
 ): CameraQualityCue {
   const labels: Record<CameraQualityLevel, string> = {
-    ok: "Local demo cue: frame looks usable",
-    low_contrast: "Local demo cue: low contrast — consider recapture",
-    blurry: "Local demo cue: blurry / soft — consider recapture",
-    too_dark: "Local demo cue: too dark — consider recapture",
-    too_bright: "Local demo cue: too bright — consider recapture",
+    ok: "Frame looks usable",
+    low_contrast: "Low contrast — consider recapture",
+    blurry: "Blurry / soft — consider recapture",
+    too_dark: "Too dark — consider recapture",
+    too_bright: "Too bright — consider recapture",
   };
   return {
     level,

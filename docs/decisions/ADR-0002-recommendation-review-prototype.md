@@ -80,3 +80,30 @@ contracts are not yet ready.
   camera/microphone entitlements. OS privacy toggles still apply.
 - Recommendations informed by camera cues remain display-only (recommend ≠
   execute).
+
+## Implementation update — 2026-12-02 (wake-phrase conversation UX)
+
+Supersedes the push-to-talk-first and camera-off-by-default UX above for the
+training workstation loop. Safety boundaries (recommend ≠ execute, fail-closed
+validation, no silent vision upload, audio not persisted) remain.
+
+- **Wake phrase first:** Default phrase is `Hey AskOrAct` (override with
+  `VITE_WAKE_PHRASE`). When the Web Speech API is available, the UI arms
+  continuous wake listening while idle. On match, desktop Whisper capture
+  starts. An accessible **Talk** control remains as fallback. Esc / **End
+  turn** (and silence after the last transcript chunk) ends the turn.
+- **Browser vs Tauri:** Wake spotting uses Web Speech (Chromium/Edge/Safari
+  commonly; Firefox often unsupported; Tauri depends on WebView2/WKWebView).
+  Local utterance transcription still uses Whisper.cpp in the Tauri app only.
+  Browser preview can arm wake + edit a typed draft; Whisper capture itself
+  stays desktop-only.
+- **Camera default on:** Circular live preview opens on load above the
+  transcript column when permission is granted. Stop camera remains available.
+  Frames stay in local memory; vision upload remains disabled.
+- **Auto response:** After a completed turn, validated transcript text is sent
+  automatically to the local feedback API (no mandatory consent checkbox or
+  “Get feedback” click). Empty/noise drafts fail closed. Retry remains for
+  edits. Input locks while listening, thinking, or speaking.
+- **Copy:** Product language focuses on ask / recommend / abstain / escalate.
+  One concise research/recommend-only footer is kept; prototype “synthetic /
+  temporary / not ready” walls are removed from the main loop.

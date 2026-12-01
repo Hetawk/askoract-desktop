@@ -10,6 +10,7 @@ import TranscriptPanel from "./components/TranscriptPanel.vue";
 import UpdateNotice from "./components/UpdateNotice.vue";
 import VoicePanel from "./components/VoicePanel.vue";
 import WorkflowSidebar from "./components/WorkflowSidebar.vue";
+import { resolveWakePhrase } from "./config/wake";
 import {
   hasLocalWhisperModel,
   installLocalWhisperModel,
@@ -20,15 +21,24 @@ import {
 import { checkDemoApi, requestDemoFeedback } from "./services/feedback";
 import { validateTranscriptDraft } from "./services/transcriptValidation";
 import { checkForDesktopUpdate, installDesktopUpdate } from "./services/updates";
+import {
+  isWakeSpeechAvailable,
+  WakePhraseListener,
+} from "./services/wakePhrase";
 import type { CameraQualityCue } from "./types/camera";
 import type { TurnPhase } from "./types/interaction";
 import type { TranscriptEntry, VoiceSessionState, VoiceUpdate } from "./types/voice";
+
+/** End the turn after this much silence following the last transcript chunk. */
+const SILENCE_END_MS = 2_800;
+
+const wakePhrase = resolveWakePhrase();
+const wakeSupported = isWakeSpeechAvailable();
 
 const state = ref<VoiceSessionState>("idle");
 const errorMessage = ref("");
 const transcript = ref<TranscriptEntry[]>([]);
 const draftText = ref("");
-const draftConfirmed = ref(false);
 const validationMessage = ref("");
 const transcriptText = computed(() =>
   transcript.value.map((entry) => entry.text).join("\n").trim(),
@@ -50,6 +60,8 @@ const updateStatus = ref<"hidden" | "available" | "downloading" | "error">("hidd
 const updateVersion = ref("");
 const updateProgress = ref<number | null>(null);
 const updateErrorMessage = ref("");
+const wakeArmed = ref(false);
+const wakeError = ref("");
 let unlisten: (() => void) | undefined;
 let updateCheckTimer: number | undefined;
 let availableUpdate: Update | null = null;
@@ -57,6 +69,10 @@ let dismissedUpdateVersion = "";
 let checkingForUpdate = false;
 let nextEntryId = 0;
 let apiCheckRequestId = 0;
+let silenceTimer: number | undefined;
+let wakeListener: WakePhraseListener | null = null;
+let feedbackRequestId = 0;
+let autoFeedbackPending = false;
 
 const feedbackMatchesTranscript = computed(
   () => feedbackTranscript.value === draftText.value.trim(),
@@ -67,6 +83,15 @@ const micBusy = computed(
     state.value === "listening" ||
     state.value === "requesting" ||
     state.value === "transcribing",
+);
+
+const inputLocked = computed(
+  () =>
+    micBusy.value ||
+    feedbackLoading.value ||
+    assistantSpeaking.value ||
+    state.value === "checking_model" ||
+    state.value === "installing_model",
 );
 
 const turnPhase = computed<TurnPhase>(() => {
@@ -102,16 +127,16 @@ const turnPhase = computed<TurnPhase>(() => {
 
 const feedbackBlockedReason = computed(() => {
   if (micBusy.value) {
-    return "Stop listening to end your turn, then review the transcript before requesting feedback.";
+    return "Finish speaking and end the turn before a response can start.";
   }
   if (feedbackLoading.value) {
-    return "Feedback is already in progress for the submitted transcript.";
+    return "A response is already in progress.";
+  }
+  if (assistantSpeaking.value) {
+    return "Wait until speaking finishes, or stop speaking first.";
   }
   if (!draftText.value.trim()) {
-    return "Speak a turn or type a synthetic demo transcript before requesting feedback.";
-  }
-  if (!draftConfirmed.value) {
-    return "Confirm you have reviewed and edited the transcript draft.";
+    return "Speak a turn (or type a short draft) before a response can start.";
   }
   const validation = validateTranscriptDraft(draftText.value);
   if (!validation.ok) {
@@ -121,16 +146,41 @@ const feedbackBlockedReason = computed(() => {
 });
 
 watch(draftText, () => {
-  draftConfirmed.value = false;
   validationMessage.value = "";
   if (!feedbackLoading.value) {
     feedbackError.value = "";
   }
 });
 
+watch(inputLocked, (locked) => {
+  if (locked) {
+    disarmWake();
+  } else {
+    armWakeIfReady();
+  }
+});
+
+function clearSilenceTimer() {
+  if (silenceTimer !== undefined) {
+    window.clearTimeout(silenceTimer);
+    silenceTimer = undefined;
+  }
+}
+
+function scheduleSilenceEnd() {
+  clearSilenceTimer();
+  if (state.value !== "listening") {
+    return;
+  }
+  silenceTimer = window.setTimeout(() => {
+    if (state.value === "listening") {
+      void stopListening();
+    }
+  }, SILENCE_END_MS);
+}
+
 function syncDraftFromTranscript() {
   draftText.value = transcriptText.value;
-  draftConfirmed.value = false;
 }
 
 function handleVoiceUpdate(update: VoiceUpdate) {
@@ -139,6 +189,10 @@ function handleVoiceUpdate(update: VoiceUpdate) {
     modelDownloadProgress.value = update.progress;
   }
   if (update.text?.trim()) {
+    if (inputLocked.value && !micBusy.value && state.value !== "transcribing") {
+      // Ignore stray segments while thinking/speaking.
+      return;
+    }
     stopSpeaking();
     if (!feedbackLoading.value) {
       feedbackError.value = "";
@@ -149,15 +203,27 @@ function handleVoiceUpdate(update: VoiceUpdate) {
     });
     if (!turnComplete.value || state.value === "listening" || state.value === "transcribing") {
       draftText.value = transcriptText.value;
-      draftConfirmed.value = false;
+    }
+    // Natural end-of-turn: after the last heard chunk, silence ends the turn.
+    if (state.value === "listening") {
+      scheduleSilenceEnd();
     }
   }
   if (update.state === "idle" && turnComplete.value) {
     syncDraftFromTranscript();
     activePanel.value = "feedback";
+    if (autoFeedbackPending) {
+      autoFeedbackPending = false;
+      void requestFeedback({ auto: true });
+    }
+  }
+  if (update.state === "idle" && !turnComplete.value && !inputLocked.value) {
+    armWakeIfReady();
   }
   if (update.state === "error") {
     turnComplete.value = false;
+    autoFeedbackPending = false;
+    clearSilenceTimer();
     errorMessage.value =
       update.errorCode === "microphone_permission_denied"
         ? "Microphone permission was denied. Allow AskOrAct Desktop in System Settings."
@@ -166,7 +232,45 @@ function handleVoiceUpdate(update: VoiceUpdate) {
           : update.errorCode === "transcription_overloaded"
             ? "Listening stopped because audio queued faster than local transcription could process."
             : "Voice capture stopped. Check microphone permission and local model setup.";
+    armWakeIfReady();
   }
+}
+
+function disarmWake() {
+  wakeListener?.stop();
+  wakeArmed.value = false;
+}
+
+function armWakeIfReady() {
+  if (inputLocked.value || !wakeSupported) {
+    disarmWake();
+    return;
+  }
+  if (
+    state.value === "model_missing" ||
+    state.value === "checking_model" ||
+    state.value === "installing_model"
+  ) {
+    // Wake can still work without Whisper when Web Speech is available,
+    // but desktop Whisper path is preferred once the model is ready.
+  }
+  if (!wakeListener) {
+    wakeListener = new WakePhraseListener({
+      phrase: wakePhrase,
+      onWake: () => {
+        wakeArmed.value = false;
+        void startListening({ fromWake: true });
+      },
+      onError: (message) => {
+        wakeError.value = message;
+      },
+      onStatus: (listening) => {
+        wakeArmed.value = listening;
+      },
+    });
+  }
+  wakeError.value = "";
+  wakeListener.start();
 }
 
 async function refreshApiStatus() {
@@ -284,15 +388,22 @@ onMounted(async () => {
       state.value = "checking_model";
       modelInstalled.value = await hasLocalWhisperModel();
       state.value = modelInstalled.value ? "idle" : "model_missing";
+    } else if (!isTauri()) {
+      // Browser preview: no Whisper; wake + typed draft still work.
+      state.value = "idle";
     }
   } catch {
     state.value = "error";
     errorMessage.value = "Could not connect to the local voice service.";
   }
+  armWakeIfReady();
 });
 
 onUnmounted(() => {
   window.removeEventListener("keydown", onKeydown);
+  clearSilenceTimer();
+  disarmWake();
+  wakeListener = null;
   if (updateCheckTimer !== undefined) {
     window.clearInterval(updateCheckTimer);
   }
@@ -300,25 +411,33 @@ onUnmounted(() => {
   stopSpeaking();
 });
 
-async function startListening() {
+async function startListening(opts: { fromWake?: boolean } = {}) {
+  if (inputLocked.value && state.value !== "idle" && state.value !== "error") {
+    return;
+  }
+  if (feedbackLoading.value || assistantSpeaking.value) {
+    return;
+  }
   stopSpeaking();
+  disarmWake();
+  clearSilenceTimer();
   const previousTurnComplete = turnComplete.value;
-  const previousConfirmed = draftConfirmed.value;
   validationMessage.value = "";
   feedbackError.value = "";
+  wakeError.value = "";
   state.value = "requesting";
   errorMessage.value = "";
   try {
     await startVoiceCapture();
-    // Only clear draft confirmation after listening actually starts.
     turnComplete.value = false;
-    draftConfirmed.value = false;
+    autoFeedbackPending = false;
   } catch {
     state.value = "error";
     turnComplete.value = previousTurnComplete;
-    draftConfirmed.value = previousConfirmed;
-    errorMessage.value =
-      "Local voice is available in the desktop app after the Whisper model is installed and microphone access is allowed.";
+    errorMessage.value = opts.fromWake
+      ? "Wake phrase heard, but local Whisper capture needs the desktop app with the speech model installed. You can type a draft and retry the response."
+      : "Local voice is available in the desktop app after the Whisper model is installed and microphone access is allowed.";
+    armWakeIfReady();
   }
 }
 
@@ -327,11 +446,13 @@ async function installModel() {
   modelDownloadProgress.value = 0;
   modelInstallFailed.value = false;
   errorMessage.value = "";
+  disarmWake();
   try {
     await installLocalWhisperModel();
     modelDownloadProgress.value = 100;
     modelInstalled.value = true;
     state.value = "idle";
+    armWakeIfReady();
   } catch {
     state.value = "error";
     modelInstallFailed.value = true;
@@ -341,48 +462,40 @@ async function installModel() {
 }
 
 async function stopListening() {
+  clearSilenceTimer();
   turnComplete.value = true;
+  autoFeedbackPending = true;
   state.value = "transcribing";
   try {
     await stopVoiceCapture();
   } catch {
     turnComplete.value = false;
+    autoFeedbackPending = false;
     state.value = "error";
     errorMessage.value = "The local voice session could not be stopped cleanly.";
+    armWakeIfReady();
   }
-}
-
-function confirmDraftReview() {
-  const validation = validateTranscriptDraft(draftText.value);
-  if (!validation.ok) {
-    draftConfirmed.value = false;
-    validationMessage.value = validation.reason;
-    return;
-  }
-  draftText.value = validation.normalized;
-  draftConfirmed.value = true;
-  validationMessage.value = "";
-  activePanel.value = "feedback";
 }
 
 function clearTranscript() {
-  if (micBusy.value || feedbackLoading.value) {
+  if (inputLocked.value) {
     return;
   }
   stopSpeaking();
   transcript.value = [];
   draftText.value = "";
-  draftConfirmed.value = false;
   turnComplete.value = false;
+  autoFeedbackPending = false;
   validationMessage.value = "";
   feedback.value = "";
   feedbackModel.value = "";
   feedbackTranscript.value = "";
   feedbackError.value = "";
+  armWakeIfReady();
 }
 
-async function getFeedback() {
-  if (feedbackLoading.value || micBusy.value) {
+async function requestFeedback(opts: { auto?: boolean } = {}) {
+  if (feedbackLoading.value || micBusy.value || assistantSpeaking.value) {
     return;
   }
 
@@ -390,16 +503,16 @@ async function getFeedback() {
   if (!validation.ok) {
     validationMessage.value = validation.reason;
     feedbackError.value = validation.reason;
-    draftConfirmed.value = false;
-    return;
-  }
-  if (!draftConfirmed.value) {
-    feedbackError.value = "Confirm you have reviewed the transcript before requesting feedback.";
+    if (!opts.auto) {
+      activePanel.value = "feedback";
+    }
+    armWakeIfReady();
     return;
   }
 
   const text = validation.normalized;
   draftText.value = text;
+  const requestId = ++feedbackRequestId;
   feedbackLoading.value = true;
   feedbackTranscript.value = text;
   feedback.value = "";
@@ -407,16 +520,26 @@ async function getFeedback() {
   feedbackError.value = "";
   validationMessage.value = "";
   activePanel.value = "feedback";
+  disarmWake();
   try {
     const result = await requestDemoFeedback(text);
+    if (requestId !== feedbackRequestId) {
+      return;
+    }
     feedback.value = result.feedback;
     feedbackModel.value = result.model;
   } catch (error) {
+    if (requestId !== feedbackRequestId) {
+      return;
+    }
     feedbackError.value =
-      error instanceof Error ? error.message : "Qwen feedback could not be generated.";
+      error instanceof Error ? error.message : "AskOrAct feedback could not be generated.";
     void refreshApiStatus();
   } finally {
-    feedbackLoading.value = false;
+    if (requestId === feedbackRequestId) {
+      feedbackLoading.value = false;
+      armWakeIfReady();
+    }
   }
 }
 
@@ -427,13 +550,16 @@ function speakFeedback(text: string) {
     utterance.lang = navigator.language || "en-US";
     utterance.onstart = () => {
       assistantSpeaking.value = true;
+      disarmWake();
     };
     utterance.onend = () => {
       assistantSpeaking.value = false;
+      armWakeIfReady();
     };
     utterance.onerror = () => {
       assistantSpeaking.value = false;
       feedbackError.value = "The system voice could not play this feedback.";
+      armWakeIfReady();
     };
     window.speechSynthesis.speak(utterance);
     return;
@@ -453,7 +579,7 @@ function stopSpeaking() {
   <div class="flex h-dvh min-h-0 flex-col overflow-hidden bg-slate-50 text-slate-900">
     <TopBar :api-status="apiStatus" />
 
-    <main class="mx-auto flex min-h-0 w-full max-w-[90rem] flex-1 flex-col gap-3 overflow-hidden px-4 py-3 sm:px-6 lg:px-8">
+    <main class="mx-auto flex min-h-0 w-full max-w-[92rem] flex-1 flex-col gap-5 overflow-hidden px-5 py-5 sm:px-8 lg:px-10">
       <UpdateNotice
         v-if="updateStatus !== 'hidden'"
         :status="updateStatus"
@@ -464,60 +590,68 @@ function stopSpeaking() {
         @dismiss="dismissAvailableUpdate"
         @install="installAvailableUpdate"
       />
-      <div class="flex shrink-0 items-center justify-between gap-3">
-        <div>
-          <p class="mb-0 text-[0.65rem] font-bold uppercase tracking-[0.12em] text-cyan-800">
-            Human-supervised demo
-          </p>
-          <h1 class="mb-0 text-xl font-extrabold tracking-tight text-slate-950 sm:text-2xl">
-            Conversation
+
+      <div class="flex shrink-0 items-end justify-between gap-4">
+        <div class="max-w-2xl">
+          <h1 class="mb-1 text-2xl font-extrabold tracking-tight text-slate-950 sm:text-3xl">
+            AskOrAct
           </h1>
-          <p class="mb-0 hidden text-xs text-slate-600 sm:block">
-            Speak a turn, stop listening, review the transcript, then request feedback. Camera is optional and off until you start it.
+          <p class="mb-0 text-sm leading-6 text-slate-600">
+            Say “{{ wakePhrase }}”, speak, then pause — AskOrAct asks, recommends, abstains, or escalates. It does not execute clinical actions.
           </p>
         </div>
-        <div class="shrink-0 rounded-lg border border-slate-200 bg-white px-3 py-2 text-right">
-          <span class="block text-[0.65rem] text-slate-500">Synthetic demo case</span>
-          <strong class="text-sm text-slate-800">DEMO-014</strong>
+        <div class="hidden shrink-0 text-right sm:block">
+          <span class="block text-[0.65rem] uppercase tracking-[0.1em] text-slate-500">Session</span>
+          <strong class="text-sm text-slate-800">Workstation</strong>
         </div>
       </div>
 
-      <div class="grid min-h-0 flex-1 gap-3 md:grid-cols-[minmax(0,1.9fr)_minmax(18rem,0.8fr)]">
+      <div class="grid min-h-0 flex-1 gap-5 md:grid-cols-[minmax(0,1.85fr)_minmax(17.5rem,0.75fr)]">
         <TranscriptPanel
           :entries="transcript"
           :state="state"
           :turn-phase="turnPhase"
           :draft-text="draftText"
-          :draft-confirmed="draftConfirmed"
           :validation-message="validationMessage"
           :feedback="feedback"
           :feedback-model="feedbackModel"
           :feedback-loading="feedbackLoading"
           :feedback-matches-transcript="feedbackMatchesTranscript"
           :assistant-speaking="assistantSpeaking"
+          :input-locked="inputLocked"
+          :wake-phrase="wakePhrase"
           @update:draft-text="draftText = $event"
-          @confirm-draft="confirmDraftReview"
           @clear-transcript="clearTranscript"
           @speak="speakFeedback"
           @stop-speaking="stopSpeaking"
-        />
+        >
+          <template #camera>
+            <CameraPanel
+              variant="circle"
+              :auto-start="true"
+              @quality-cue="cameraQualityCue = $event"
+            />
+          </template>
+        </TranscriptPanel>
 
-        <aside class="flex min-h-0 min-w-0 flex-col gap-3 overflow-hidden" aria-label="Conversation controls and tools">
-          <div class="flex min-h-0 shrink-0 flex-col gap-3 overflow-y-auto max-h-[52%]">
+        <aside class="flex min-h-0 min-w-0 flex-col gap-4 overflow-hidden" aria-label="Conversation controls and tools">
+          <div class="flex min-h-0 shrink-0 flex-col gap-3 overflow-y-auto max-h-[48%]">
             <VoicePanel
               :state="state"
               :turn-phase="turnPhase"
-              :error-message="errorMessage"
+              :error-message="errorMessage || wakeError"
               :assistant-speaking="assistantSpeaking"
               :model-progress="modelDownloadProgress"
               :model-installed="modelInstalled"
               :model-install-failed="modelInstallFailed"
+              :wake-phrase="wakePhrase"
+              :wake-armed="wakeArmed"
+              :wake-supported="wakeSupported"
+              :input-locked="inputLocked"
               @install="installModel"
-              @start="startListening"
+              @start="startListening()"
               @stop="stopListening"
             />
-
-            <CameraPanel @quality-cue="cameraQualityCue = $event" />
           </div>
 
           <nav
@@ -535,7 +669,7 @@ function stopSpeaking() {
               aria-controls="feedback-panel"
               @click="activePanel = 'feedback'"
             >
-              Feedback
+              Response
             </button>
             <button
               id="review-tab"
@@ -570,17 +704,16 @@ function stopSpeaking() {
             role="tabpanel"
             aria-labelledby="feedback-tab"
           >
-          <QwenFeedbackPanel
-            :transcript="draftText"
-            :loading="feedbackLoading"
-            :error-message="feedbackError"
-            :api-status="apiStatus"
-            :turn-phase="turnPhase"
-            :blocked-reason="feedbackBlockedReason"
-            :draft-confirmed="draftConfirmed"
-            @request="getFeedback"
-            @check-connection="refreshApiStatus"
-          />
+            <QwenFeedbackPanel
+              :transcript="draftText"
+              :loading="feedbackLoading"
+              :error-message="feedbackError"
+              :api-status="apiStatus"
+              :turn-phase="turnPhase"
+              :blocked-reason="feedbackBlockedReason"
+              @request="requestFeedback()"
+              @check-connection="refreshApiStatus"
+            />
           </div>
           <div
             v-else-if="activePanel === 'review'"
@@ -589,7 +722,7 @@ function stopSpeaking() {
             role="tabpanel"
             aria-labelledby="review-tab"
           >
-          <ReviewPanels :camera-quality-cue="cameraQualityCue" />
+            <ReviewPanels :camera-quality-cue="cameraQualityCue" />
           </div>
           <div
             v-else
@@ -598,13 +731,13 @@ function stopSpeaking() {
             role="tabpanel"
             aria-labelledby="workflow-tab"
           >
-          <WorkflowSidebar />
+            <WorkflowSidebar />
           </div>
         </aside>
       </div>
 
-      <footer class="shrink-0 border-t border-slate-200 pt-2 text-[0.68rem] leading-4 text-slate-600">
-        Synthetic demo only · Audio and camera frames stay on this device · Transcript text is sent to Qwen only after review, confirmation, and an explicit request · Camera never uploads silently · Recommendations are not actions · No robot controls are connected.
+      <footer class="shrink-0 border-t border-slate-200 pt-3 text-[0.72rem] leading-5 text-slate-600">
+        Research / recommend-only · AskOrAct does not diagnose, prescribe, write charts, or actuate robots · Audio and camera frames stay on this device unless you request a response.
       </footer>
     </main>
   </div>

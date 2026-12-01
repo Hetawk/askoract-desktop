@@ -16,20 +16,20 @@ const recommendationLabel = computed(() =>
 
 const recommendationTitle = computed(() =>
   usesCameraCue.value
-    ? "Ask to recapture (simulated)"
+    ? "Ask to recapture"
     : "Request the missing context",
 );
 
 const recommendationBody = computed(() =>
   usesCameraCue.value
-    ? "A local camera quality cue suggests the last still may be too noisy for a demo “look-at” pass. This is Simulated evidence for a Paper 4-style ask_to_recapture recommendation — not a clinical image read, and nothing was ordered or executed."
-    : "This illustrative example is incomplete. It demonstrates a recommendation label, not an action or clinical assessment.",
+    ? "A camera quality cue suggests the last still may be too noisy for a reliable look-at pass. This is a recommend-only recapture suggestion — nothing was ordered or executed."
+    : "This example is incomplete. It shows a recommendation label (ask / commit / abstain / escalate), not an executed action.",
 );
 
 const evidenceSource = computed(() =>
   usesCameraCue.value
-    ? "Local camera still (memory only) + synthetic fixture"
-    : "Synthetic fixture",
+    ? "Local camera still (memory only)"
+    : "Session fixture",
 );
 </script>
 
@@ -45,7 +45,7 @@ const evidenceSource = computed(() =>
             Review outcome
           </p>
           <h2 id="recommendation-title" class="text-base font-bold tracking-tight text-slate-900">
-            Synthetic recommendation
+            Recommendation
           </h2>
         </div>
         <span class="rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-1 text-sm font-extrabold tracking-wider text-emerald-900">
@@ -93,12 +93,12 @@ const evidenceSource = computed(() =>
         <div v-if="cameraQualityCue" class="flex justify-between gap-4 py-3 last:pb-0">
           <dt class="text-sm text-slate-600">Camera quality cue</dt>
           <dd class="m-0 max-w-[14rem] text-right text-sm font-semibold text-amber-900">
-            Simulated · {{ cameraQualityCue.label }}
+            {{ cameraQualityCue.label }}
           </dd>
         </div>
       </dl>
       <p class="mb-0 mt-4 text-xs text-slate-500">
-        No real patient record or live clinical evidence is loaded. Camera cues are local demo heuristics.
+        Camera cues are local heuristics. Recommendations are not actions.
       </p>
     </section>
   </div>

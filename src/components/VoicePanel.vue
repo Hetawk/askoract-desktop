@@ -11,6 +11,10 @@ withDefaults(
     modelProgress?: number | null;
     modelInstalled?: boolean;
     modelInstallFailed?: boolean;
+    wakePhrase?: string;
+    wakeArmed?: boolean;
+    wakeSupported?: boolean;
+    inputLocked?: boolean;
   }>(),
   {
     turnPhase: "ready",
@@ -18,6 +22,10 @@ withDefaults(
     modelProgress: null,
     modelInstalled: false,
     modelInstallFailed: false,
+    wakePhrase: "Hey AskOrAct",
+    wakeArmed: false,
+    wakeSupported: false,
+    inputLocked: false,
   },
 );
 
@@ -27,9 +35,15 @@ defineEmits<{
   stop: [];
 }>();
 
-const waveformBars = Array.from({ length: 36 }, (_, index) => index);
+const waveformBars = Array.from({ length: 28 }, (_, index) => index);
 
-const phaseOrder: TurnPhase[] = ["ready", "listening", "processing", "review", "feedback_ready"];
+const phaseOrder: TurnPhase[] = [
+  "ready",
+  "listening",
+  "processing",
+  "awaiting_feedback",
+  "feedback_ready",
+];
 </script>
 
 <template>
@@ -40,53 +54,76 @@ const phaseOrder: TurnPhase[] = ["ready", "listening", "processing", "review", "
     <div class="mb-3 flex items-center justify-between gap-3">
       <div>
         <p class="mb-1 text-[0.65rem] font-bold uppercase tracking-[0.12em] text-cyan-800">
-          Voice interface
+          Voice
         </p>
         <h2 id="voice-title" class="text-base font-bold tracking-tight text-slate-900">
-          Push-to-talk turn
+          Wake phrase
         </h2>
       </div>
       <span class="rounded-full border border-cyan-200 bg-cyan-50 px-2.5 py-1 text-[0.68rem] font-bold text-cyan-900">
-        Whisper.cpp · local
+        {{ wakeSupported ? "Wake · Web Speech" : "Talk fallback" }}
       </span>
     </div>
 
-    <ol
-      class="mb-3 grid grid-cols-5 gap-1"
-      aria-label="Conversation turn phases"
-    >
+    <ol class="mb-3 grid grid-cols-5 gap-1" aria-label="Conversation turn phases">
       <li
         v-for="phase in phaseOrder"
         :key="phase"
         class="rounded-md border px-1 py-1.5 text-center text-[0.6rem] font-semibold leading-tight"
         :class="
           turnPhase === phase ||
-          (phase === 'feedback_ready' && turnPhase === 'awaiting_feedback') ||
-          (phase === 'processing' && turnPhase === 'awaiting_feedback')
+          (phase === 'processing' && turnPhase === 'review') ||
+          (phase === 'awaiting_feedback' && turnPhase === 'review')
             ? 'border-cyan-800 bg-cyan-900 text-white'
             : 'border-slate-200 bg-slate-50 text-slate-500'
         "
       >
         {{
-          phase === "feedback_ready"
-            ? "Feedback"
-            : phase === "processing"
-              ? "Process"
-              : TURN_PHASE_LABELS[phase].replace(" transcript", "")
+          phase === "awaiting_feedback"
+            ? "Thinking"
+            : phase === "feedback_ready"
+              ? "Reply"
+              : phase === "processing"
+                ? "Process"
+                : TURN_PHASE_LABELS[phase]
         }}
       </li>
     </ol>
 
     <div
-      class="voice-wave flex min-h-[3.75rem] items-center justify-center gap-1 overflow-hidden rounded-lg border border-cyan-100 bg-cyan-50/50 px-3"
-      :class="{ 'voice-wave-active': state === 'listening' || assistantSpeaking }"
+      class="mb-3 rounded-lg border border-slate-200 bg-slate-50 px-3 py-2.5 text-center"
+      role="status"
+      aria-live="polite"
+    >
+      <p class="mb-0 text-[0.65rem] font-bold uppercase tracking-[0.1em] text-slate-500">
+        Say
+      </p>
+      <p class="mb-0 mt-0.5 text-base font-extrabold tracking-tight text-slate-900">
+        “{{ wakePhrase }}”
+      </p>
+      <p class="mb-0 mt-1 text-xs text-slate-600">
+        {{
+          wakeArmed
+            ? "Listening for wake phrase…"
+            : wakeSupported
+              ? "Wake listening paused while busy"
+              : "Wake speech unavailable here — use Talk"
+        }}
+      </p>
+    </div>
+
+    <div
+      class="voice-wave flex min-h-[3rem] items-center justify-center gap-1 overflow-hidden rounded-lg border border-cyan-100 bg-cyan-50/50 px-3"
+      :class="{ 'voice-wave-active': state === 'listening' || assistantSpeaking || wakeArmed }"
       role="img"
       :aria-label="
         state === 'listening'
-          ? 'Microphone is active; local voice visualization'
+          ? 'Microphone is active'
           : assistantSpeaking
-            ? 'Assistant is speaking; voice visualization'
-            : 'Voice visualization idle'
+            ? 'Assistant is speaking'
+            : wakeArmed
+              ? 'Listening for wake phrase'
+              : 'Voice idle'
       "
     >
       <span
@@ -105,7 +142,7 @@ const phaseOrder: TurnPhase[] = ["ready", "listening", "processing", "review", "
       aria-atomic="true"
     >
       <div class="mb-1.5 flex items-center justify-between gap-2 text-xs">
-        <span class="font-semibold text-slate-700">Downloading verified Whisper model</span>
+        <span class="font-semibold text-slate-700">Downloading Whisper model</span>
         <strong class="tabular-nums text-cyan-900">{{ modelProgress ?? 0 }}%</strong>
       </div>
       <div
@@ -121,44 +158,39 @@ const phaseOrder: TurnPhase[] = ["ready", "listening", "processing", "review", "
           :style="{ width: `${modelProgress ?? 0}%` }"
         ></div>
       </div>
-      <p class="mb-0 mt-1.5 text-xs leading-5 text-slate-500">
-        The model is checked before it becomes available. Do not close the app until it finishes.
-      </p>
     </div>
 
     <div class="mt-3 flex flex-wrap items-center justify-between gap-2">
       <p class="m-0 text-sm font-bold text-slate-800" role="status" aria-live="polite">
         {{
           assistantSpeaking
-            ? "Assistant speaking"
+            ? "Speaking response…"
             : state === "checking_model"
-              ? "Checking local speech model…"
+              ? "Checking speech model…"
               : state === "model_missing"
-                ? "Local speech model needs setup"
+                ? "Speech model needs setup"
                 : state === "installing_model"
-                  ? `Downloading Whisper model · ${modelProgress ?? 0}%`
+                  ? `Downloading model · ${modelProgress ?? 0}%`
                   : state === "requesting"
-                    ? "Requesting microphone access…"
+                    ? "Requesting microphone…"
                     : state === "listening"
-                      ? "Listening — select Stop listening to end your turn"
+                      ? "Listening — pause or End turn when finished"
                       : state === "transcribing"
-                        ? "Processing last audio · preparing review…"
+                        ? "Processing speech…"
                         : state === "error"
-                          ? "Voice session unavailable"
-                          : turnPhase === "review"
-                            ? "Microphone off · review transcript before feedback"
-                            : turnPhase === "awaiting_feedback"
-                              ? "Microphone off · feedback in progress"
-                              : turnPhase === "feedback_ready"
-                                ? "Microphone off · feedback ready for this turn"
-                            : modelInstalled
-                              ? "Speech model installed · ready for a turn"
-                            : "Microphone off · ready"
+                          ? "Voice unavailable"
+                          : turnPhase === "awaiting_feedback"
+                            ? "Thinking…"
+                            : turnPhase === "feedback_ready"
+                              ? "Response ready"
+                              : inputLocked
+                                ? "Input locked while busy"
+                                : modelInstalled || wakeSupported
+                                  ? "Ready"
+                                  : "Ready · Talk fallback"
         }}
       </p>
-      <p class="m-0 text-xs text-slate-500">
-        Esc stops listening · audio not saved or sent
-      </p>
+      <p class="m-0 text-xs text-slate-500">Esc ends turn</p>
     </div>
 
     <p v-if="errorMessage" class="mb-0 mt-2 rounded-md bg-rose-50 px-3 py-2 text-xs text-rose-800" role="alert">
@@ -171,14 +203,14 @@ const phaseOrder: TurnPhase[] = ["ready", "listening", "processing", "review", "
       role="status"
       aria-live="polite"
     >
-      <p class="mb-1 text-xs font-bold text-amber-950">Voice unavailable for a new turn</p>
+      <p class="mb-1 text-xs font-bold text-amber-950">Voice unavailable</p>
       <p class="mb-0 text-xs leading-5 text-amber-900">
         {{
           state === "model_missing"
-            ? "Download the verified Whisper model to enable local push-to-talk. Browser-only preview can still use the camera panel."
+            ? "Download the local Whisper model for desktop capture. Wake phrase still works where Web Speech is available."
             : state === "unavailable"
-              ? "Local voice capture is not available in this runtime. Open the Tauri desktop app after the model is installed."
-              : "Fix the issue below, then try Start listening again. Any reviewed transcript draft is kept if listening did not start."
+              ? "Local Whisper capture needs the Tauri desktop app. Use wake phrase or Talk where Web Speech is available."
+              : "Fix the issue below, then try again. Your draft is kept if capture did not start."
         }}
       </p>
     </div>
@@ -189,7 +221,7 @@ const phaseOrder: TurnPhase[] = ["ready", "listening", "processing", "review", "
       type="button"
       @click="$emit('install')"
     >
-      {{ modelInstallFailed ? "Retry local model download" : "Download local model (~74 MiB)" }}
+      {{ modelInstallFailed ? "Retry model download" : "Download speech model (~74 MiB)" }}
     </button>
     <button
       v-else-if="state === 'installing_model' || state === 'checking_model'"
@@ -206,15 +238,19 @@ const phaseOrder: TurnPhase[] = ["ready", "listening", "processing", "review", "
       :disabled="state === 'transcribing'"
       @click="$emit('stop')"
     >
-      {{ state === "transcribing" ? "Ending turn…" : "Stop listening · end turn" }}
+      {{ state === "transcribing" ? "Ending turn…" : "End turn" }}
     </button>
     <button
       v-else
-      class="mt-3 min-h-11 w-full rounded-lg bg-cyan-900 px-4 py-2.5 text-sm font-bold text-white transition-colors hover:bg-cyan-950 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-cyan-800"
+      class="mt-3 min-h-11 w-full rounded-lg border border-slate-300 bg-white px-4 py-2.5 text-sm font-bold text-slate-800 transition-colors hover:bg-slate-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-cyan-800 disabled:cursor-not-allowed disabled:bg-slate-200 disabled:text-slate-500"
       type="button"
+      :disabled="inputLocked"
       @click="$emit('start')"
     >
-      Start listening
+      Talk
     </button>
+    <p class="mb-0 mt-2 text-[0.68rem] leading-4 text-slate-500">
+      Prefer the wake phrase. Talk is the accessible fallback. Audio stays on this device until a response is requested.
+    </p>
   </section>
 </template>

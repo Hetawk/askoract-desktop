@@ -32,7 +32,7 @@ export function validateTranscriptDraft(raw: string): TranscriptValidationResult
   if (!normalized) {
     return {
       ok: false,
-      reason: "Add or speak a short synthetic demo utterance before requesting feedback.",
+      reason: "Speak a short turn before AskOrAct can respond.",
     };
   }
 
@@ -40,14 +40,14 @@ export function validateTranscriptDraft(raw: string): TranscriptValidationResult
     return {
       ok: false,
       reason:
-        "That transcript looks like noise or a false recognition. Edit it or record a clearer utterance.",
+        "That transcript looks like noise or a false recognition. Edit it or speak a clearer turn.",
     };
   }
 
   if (normalized.length < MIN_TRANSCRIPT_CHARS || wordCount(normalized) < MIN_TRANSCRIPT_WORDS) {
     return {
       ok: false,
-      reason: `Need at least ${MIN_TRANSCRIPT_WORDS} words (~${MIN_TRANSCRIPT_CHARS} characters) of clear synthetic text before feedback.`,
+      reason: `Need at least ${MIN_TRANSCRIPT_WORDS} words (~${MIN_TRANSCRIPT_CHARS} characters) of clear speech before a response.`,
     };
   }
 

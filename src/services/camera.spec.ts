@@ -27,16 +27,16 @@ function makeImageData(
       data[i + 3] = 255;
     }
   }
-  // jsdom may lack ImageData; the analyzer only needs data/width/height.
   return { data, width, height, colorSpace: "srgb" } as ImageData;
 }
 
-describe("camera consent and state gates", () => {
-  it("requires an explicit user gesture before starting", () => {
+describe("camera start and stop gates", () => {
+  it("allows auto-start on load or an explicit user gesture", () => {
     expect(canStartCamera({ state: "off", userGesture: false })).toBe(false);
+    expect(canStartCamera({ state: "off", allowAutoStart: true })).toBe(true);
     expect(canStartCamera({ state: "off", userGesture: true })).toBe(true);
     expect(canStartCamera({ state: "live", userGesture: true })).toBe(false);
-    expect(canStartCamera({ state: "requesting", userGesture: true })).toBe(false);
+    expect(canStartCamera({ state: "requesting", allowAutoStart: true })).toBe(false);
   });
 
   it("allows restart from denied or error after another gesture", () => {
@@ -103,17 +103,17 @@ describe("camera error mapping", () => {
   });
 });
 
-describe("local quality cue (synthetic demo)", () => {
+describe("local quality cue", () => {
   it("flags a flat dark frame for recapture", () => {
     const frame = makeImageData(32, 32, () => [8, 8, 8]);
     const cue = analyzeFrameQuality(frame, 1_700_000_000_000);
     expect(cue.retention).toBe("local_memory_only");
     expect(cue.suggestRecapture).toBe(true);
     expect(cue.level).toBe("too_dark");
-    expect(cue.label).toMatch(/demo cue/i);
+    expect(cue.label).toMatch(/too dark/i);
   });
 
-  it("accepts a high-contrast checkerboard as usable for demo", () => {
+  it("accepts a high-contrast checkerboard as usable", () => {
     const frame = makeImageData(48, 48, (x, y) =>
       (x + y) % 2 === 0 ? [240, 240, 240] : [10, 10, 10],
     );

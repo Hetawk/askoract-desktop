@@ -8,7 +8,7 @@ describe("validateTranscriptDraft", () => {
     const result = validateTranscriptDraft("   ");
     expect(result.ok).toBe(false);
     if (!result.ok) {
-      expect(result.reason).toMatch(/Add or speak/i);
+      expect(result.reason).toMatch(/Speak a short turn/i);
     }
   });
 

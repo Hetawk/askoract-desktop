@@ -1,6 +1,6 @@
 /**
- * Explicit camera session states for the Conversation workspace.
- * Camera is never ambient; Start/Stop is always clinician-controlled.
+ * Camera session states for the Conversation workspace.
+ * Defaults on at load; Stop remains available. Vision upload stays gated.
  */
 export type CameraSessionState =
   | "off"
@@ -28,7 +28,7 @@ export interface CameraQualityCue {
   score: number;
   /** Short clinician-facing label; always demo-scoped. */
   label: string;
-  /** When true, Review may show a Simulated ask_to_recapture recommendation. */
+  /** When true, Review may show an ask_to_recapture recommendation. */
   suggestRecapture: boolean;
   capturedAt: number;
   /** Frames stay in memory; never uploaded unless a future gated path says so. */

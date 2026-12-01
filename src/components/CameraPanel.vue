@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onUnmounted, ref, watch } from "vue";
+import { computed, onMounted, onUnmounted, ref, watch } from "vue";
 import {
   canCaptureStill,
   canStartCamera,
@@ -17,11 +17,16 @@ import {
 
 const props = withDefaults(
   defineProps<{
-    /** When true, take infrequent local snapshots for quality cues while live. */
+    /** Hospital-style: open camera on mount when permission allows. */
+    autoStart?: boolean;
+    /** Compact circular preview for the transcript column. */
+    variant?: "circle" | "panel";
     enablePeriodicSnapshots?: boolean;
     snapshotIntervalMs?: number;
   }>(),
   {
+    autoStart: true,
+    variant: "circle",
     enablePeriodicSnapshots: true,
     snapshotIntervalMs: 8_000,
   },
@@ -36,9 +41,9 @@ const state = ref<CameraSessionState>("off");
 const errorMessage = ref("");
 const videoRef = ref<HTMLVideoElement | null>(null);
 const lastStill = ref<CameraStillFrame | null>(null);
-const visionConsent = ref(false);
 const streamRef = ref<MediaStream | null>(null);
 let snapshotTimer: ReturnType<typeof setInterval> | undefined;
+let mounted = true;
 
 const statusLabel = computed(() => CAMERA_STATE_LABELS[state.value]);
 const previewActive = computed(() => state.value === "live");
@@ -66,7 +71,14 @@ watch(
   },
 );
 
+onMounted(() => {
+  if (props.autoStart) {
+    void startCamera({ allowAutoStart: true });
+  }
+});
+
 onUnmounted(() => {
+  mounted = false;
   clearSnapshotTimer();
   teardownStream();
 });
@@ -124,17 +136,28 @@ function startPeriodicSnapshots() {
   }, Math.max(4_000, props.snapshotIntervalMs));
 }
 
-async function startCamera() {
-  if (!canStartCamera({ state: state.value, userGesture: true })) {
+async function startCamera(opts: { allowAutoStart?: boolean } = {}) {
+  if (
+    !canStartCamera({
+      state: state.value,
+      userGesture: !opts.allowAutoStart,
+      allowAutoStart: opts.allowAutoStart,
+    })
+  ) {
     return;
   }
   errorMessage.value = "";
-  visionConsent.value = false;
   state.value = "requesting";
   teardownStream();
   clearSnapshotTimer();
 
   const result = await startCameraStream();
+  if (!mounted) {
+    if (result.ok) {
+      stopMediaStream(result.stream);
+    }
+    return;
+  }
   if (!result.ok) {
     state.value = result.state;
     errorMessage.value = result.message;
@@ -144,9 +167,8 @@ async function startCamera() {
 
   attachStream(result.stream);
   state.value = "live";
-  // One immediate local cue, then low-rate refresh while live.
   window.setTimeout(() => {
-    if (state.value === "live") {
+    if (state.value === "live" && mounted) {
       takeSnapshot();
       startPeriodicSnapshots();
     }
@@ -161,28 +183,27 @@ function stopCamera() {
   teardownStream();
   state.value = "off";
   errorMessage.value = "";
-  // Keep last still + quality cue for Review until the user clears or restarts.
 }
 
 function clearStill() {
   lastStill.value = null;
-  visionConsent.value = false;
   emit("qualityCue", null);
 }
 </script>
 
 <template>
   <section
-    class="shrink-0 rounded-xl border border-slate-200 bg-white p-4 shadow-sm sm:p-5"
+    class="camera-panel"
+    :class="variant === 'circle' ? 'camera-panel-circle' : 'shrink-0 rounded-xl border border-slate-200 bg-white p-4 shadow-sm sm:p-5'"
     aria-labelledby="camera-title"
   >
-    <div class="mb-3 flex items-start justify-between gap-3">
+    <div v-if="variant === 'panel'" class="mb-3 flex items-start justify-between gap-3">
       <div>
         <p class="mb-1 text-[0.65rem] font-bold uppercase tracking-[0.12em] text-cyan-800">
           Workstation camera
         </p>
         <h2 id="camera-title" class="text-base font-bold tracking-tight text-slate-900">
-          Look-at preview
+          Live preview
         </h2>
       </div>
       <span
@@ -193,144 +214,132 @@ function clearStill() {
             : 'border-slate-200 bg-slate-50 text-slate-600'
         "
       >
-        {{ previewActive ? "Live · local only" : "Off until started" }}
+        {{ previewActive ? "Live" : statusLabel }}
       </span>
     </div>
 
-    <div
-      class="relative overflow-hidden rounded-lg border border-slate-200 bg-slate-950"
-      :class="previewActive ? 'ring-2 ring-cyan-700/40' : ''"
-    >
-      <video
-        ref="videoRef"
-        class="h-36 w-full object-cover sm:h-40"
-        :class="previewActive ? 'opacity-100' : 'opacity-0 absolute inset-0'"
-        playsinline
-        muted
-        autoplay
-        aria-label="Live workstation camera preview"
-      ></video>
+    <div class="flex flex-col items-center gap-3">
       <div
-        v-if="!previewActive"
-        class="flex h-36 w-full flex-col items-center justify-center gap-1 bg-gradient-to-br from-slate-900 via-slate-800 to-slate-900 px-4 text-center sm:h-40"
-        role="img"
-        :aria-label="statusLabel"
-      >
-        <p class="mb-0 text-sm font-semibold text-slate-100">{{ statusLabel }}</p>
-        <p class="mb-0 text-xs text-slate-400">
-          Preview stays on this device. Never ambient — start only when you need it.
-        </p>
-      </div>
-      <p
-        v-if="previewActive"
-        class="pointer-events-none absolute bottom-2 left-2 mb-0 rounded bg-black/55 px-2 py-1 text-[0.65rem] font-semibold text-white"
-      >
-        Synthetic / local demo · no silent upload
-      </p>
-    </div>
-
-    <p class="mb-0 mt-2 text-sm font-bold text-slate-800" role="status" aria-live="polite">
-      {{
-        state === "requesting"
-          ? "Requesting camera permission…"
-          : state === "live"
-            ? "Camera live · select Stop camera when finished"
-            : state === "denied"
-              ? "Camera permission denied"
-              : state === "unavailable"
-                ? "No camera available on this workstation"
-                : state === "error"
-                  ? "Camera session unavailable"
-                  : "Camera off · ready when you start it"
-      }}
-    </p>
-
-    <p v-if="errorMessage" class="mb-0 mt-2 rounded-md bg-rose-50 px-3 py-2 text-xs text-rose-800" role="alert">
-      {{ errorMessage }}
-    </p>
-
-    <div class="mt-3 flex flex-wrap gap-2">
-      <button
-        v-if="stopEnabled"
-        class="min-h-11 flex-1 rounded-lg border border-rose-300 bg-rose-50 px-3 py-2.5 text-sm font-bold text-rose-900 transition-colors hover:bg-rose-100 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-rose-700"
-        type="button"
-        @click="stopCamera"
-      >
-        Stop camera
-      </button>
-      <button
-        v-else
-        class="min-h-11 flex-1 rounded-lg bg-cyan-900 px-3 py-2.5 text-sm font-bold text-white transition-colors hover:bg-cyan-950 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-cyan-800 disabled:cursor-not-allowed disabled:bg-slate-300 disabled:text-slate-600"
-        type="button"
-        :disabled="!startEnabled || state === 'requesting'"
-        @click="startCamera"
-      >
-        {{ state === "requesting" ? "Starting…" : "Start camera" }}
-      </button>
-      <button
-        class="min-h-11 flex-1 rounded-lg border border-slate-300 bg-white px-3 py-2.5 text-sm font-bold text-slate-800 transition-colors hover:bg-slate-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-cyan-800 disabled:cursor-not-allowed disabled:opacity-50"
-        type="button"
-        :disabled="!captureEnabled"
-        @click="takeSnapshot"
-      >
-        Capture still
-      </button>
-    </div>
-
-    <div
-      v-if="lastStill"
-      class="mt-3 rounded-lg border border-slate-200 bg-slate-50 p-3"
-      aria-label="Latest local still frame"
-    >
-      <div class="mb-2 flex items-start justify-between gap-2">
-        <div>
-          <p class="mb-0 text-[0.65rem] font-bold uppercase tracking-[0.1em] text-cyan-800">
-            Local still · demo cue
-          </p>
-          <p class="mb-0 mt-1 text-xs font-semibold text-slate-800">
-            {{ lastStill.quality.label }}
-          </p>
-        </div>
-        <button
-          class="min-h-9 rounded-md px-2 text-xs font-bold text-slate-600 hover:bg-slate-200 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-cyan-800"
-          type="button"
-          @click="clearStill"
-        >
-          Clear still
-        </button>
-      </div>
-      <img
-        :src="lastStill.dataUrl"
-        alt="Captured workstation still kept in local memory only"
-        class="mb-2 max-h-28 w-full rounded-md object-cover"
-      />
-      <p class="mb-2 text-[0.7rem] leading-4 text-slate-500">
-        Simulated evidence only · frames stay in memory · recommendations are not actions
-      </p>
-      <label class="flex items-start gap-2 text-xs leading-5 text-slate-600">
-        <input
-          v-model="visionConsent"
-          class="mt-0.5"
-          type="checkbox"
-        />
-        <span>
-          I confirm this still is synthetic / non-sensitive (required before any future vision
-          upload).
-        </span>
-      </label>
-      <button
-        class="mt-2 min-h-10 w-full cursor-not-allowed rounded-lg border border-dashed border-slate-300 bg-white px-3 py-2 text-xs font-bold text-slate-500"
-        type="button"
-        disabled
-        :aria-disabled="true"
-        :title="
-          visionConsent
-            ? 'Vision API upload is not enabled in this build'
-            : 'Confirm non-sensitive content first'
+        class="relative overflow-hidden border border-slate-200 bg-slate-950"
+        :class="
+          variant === 'circle'
+            ? 'h-36 w-36 rounded-full shadow-md ring-2 ring-cyan-800/25 sm:h-44 sm:w-44'
+            : 'w-full rounded-lg'
         "
       >
-        Send frame to vision API (not enabled · local only)
-      </button>
+        <h2 v-if="variant === 'circle'" id="camera-title" class="sr-only">Live camera</h2>
+        <video
+          ref="videoRef"
+          class="h-full w-full object-cover"
+          :class="[
+            variant === 'circle' ? 'h-36 w-36 sm:h-44 sm:w-44' : 'h-36 w-full sm:h-40',
+            previewActive ? 'opacity-100' : 'opacity-0 absolute inset-0',
+          ]"
+          playsinline
+          muted
+          autoplay
+          aria-label="Live workstation camera preview"
+        ></video>
+        <div
+          v-if="!previewActive"
+          class="flex h-full w-full flex-col items-center justify-center gap-1 bg-gradient-to-br from-slate-900 via-slate-800 to-slate-900 px-3 text-center"
+          :class="variant === 'circle' ? 'h-36 w-36 sm:h-44 sm:w-44' : 'h-36 sm:h-40'"
+          role="img"
+          :aria-label="statusLabel"
+        >
+          <p class="mb-0 text-xs font-semibold text-slate-100 sm:text-sm">{{ statusLabel }}</p>
+          <p v-if="state === 'denied' || state === 'unavailable'" class="mb-0 px-2 text-[0.65rem] leading-4 text-slate-400">
+            {{ state === "denied" ? "Permission needed" : "No camera found" }}
+          </p>
+        </div>
+        <span
+          v-if="previewActive"
+          class="pointer-events-none absolute bottom-2 left-1/2 -translate-x-1/2 rounded bg-black/55 px-2 py-0.5 text-[0.6rem] font-semibold tracking-wide text-white"
+        >
+          Live
+        </span>
+      </div>
+
+      <p class="mb-0 text-center text-xs font-semibold text-slate-700" role="status" aria-live="polite">
+        {{
+          state === "requesting"
+            ? "Requesting camera…"
+            : state === "live"
+              ? "Camera on"
+              : state === "denied"
+                ? "Camera permission denied"
+                : state === "unavailable"
+                  ? "No camera available"
+                  : state === "error"
+                    ? "Camera unavailable"
+                    : "Camera off"
+        }}
+      </p>
+
+      <p v-if="errorMessage" class="mb-0 max-w-sm rounded-md bg-rose-50 px-3 py-2 text-center text-xs text-rose-800" role="alert">
+        {{ errorMessage }}
+      </p>
+
+      <div class="flex flex-wrap justify-center gap-2">
+        <button
+          v-if="stopEnabled"
+          class="min-h-10 rounded-lg border border-rose-300 bg-rose-50 px-3 py-2 text-xs font-bold text-rose-900 transition-colors hover:bg-rose-100 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-rose-700"
+          type="button"
+          @click="stopCamera"
+        >
+          Stop camera
+        </button>
+        <button
+          v-else
+          class="min-h-10 rounded-lg bg-cyan-900 px-3 py-2 text-xs font-bold text-white transition-colors hover:bg-cyan-950 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-cyan-800 disabled:cursor-not-allowed disabled:bg-slate-300 disabled:text-slate-600"
+          type="button"
+          :disabled="!startEnabled || state === 'requesting'"
+          @click="startCamera()"
+        >
+          {{ state === "requesting" ? "Starting…" : "Turn camera on" }}
+        </button>
+        <button
+          v-if="variant === 'panel' || lastStill"
+          class="min-h-10 rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs font-bold text-slate-800 transition-colors hover:bg-slate-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-cyan-800 disabled:cursor-not-allowed disabled:opacity-50"
+          type="button"
+          :disabled="!captureEnabled"
+          @click="takeSnapshot"
+        >
+          Capture still
+        </button>
+      </div>
+
+      <div
+        v-if="lastStill && variant === 'panel'"
+        class="mt-1 w-full rounded-lg border border-slate-200 bg-slate-50 p-3"
+        aria-label="Latest local still frame"
+      >
+        <div class="mb-2 flex items-start justify-between gap-2">
+          <div>
+            <p class="mb-0 text-[0.65rem] font-bold uppercase tracking-[0.1em] text-cyan-800">
+              Local still
+            </p>
+            <p class="mb-0 mt-1 text-xs font-semibold text-slate-800">
+              {{ lastStill.quality.label }}
+            </p>
+          </div>
+          <button
+            class="min-h-9 rounded-md px-2 text-xs font-bold text-slate-600 hover:bg-slate-200 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-cyan-800"
+            type="button"
+            @click="clearStill"
+          >
+            Clear still
+          </button>
+        </div>
+        <img
+          :src="lastStill.dataUrl"
+          alt="Captured workstation still kept in local memory only"
+          class="mb-2 max-h-28 w-full rounded-md object-cover"
+        />
+        <p class="mb-0 text-[0.7rem] leading-4 text-slate-500">
+          Frames stay in memory · vision upload is not enabled
+        </p>
+      </div>
     </div>
   </section>
 </template>

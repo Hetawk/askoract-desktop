@@ -47,15 +47,15 @@ import mascot from "../assets/askoract-app-icon-master.png";
         <li class="flex gap-2.5">
           <span class="mt-1 h-2 w-2 shrink-0 rounded-full border-2 border-cyan-800" aria-hidden="true"></span>
           <div>
-            <strong class="block text-sm font-semibold text-slate-700">Synthetic case ready</strong>
-            <small class="text-xs text-slate-500">No patient information loaded</small>
+            <strong class="block text-sm font-semibold text-slate-700">Session ready</strong>
+            <small class="text-xs text-slate-500">No patient record loaded</small>
           </div>
         </li>
         <li class="flex gap-2.5">
           <span class="mt-1 h-2 w-2 shrink-0 rounded-full border-2 border-cyan-800" aria-hidden="true"></span>
           <div>
-            <strong class="block text-sm font-semibold text-slate-700">Waiting for voice input</strong>
-            <small class="text-xs text-slate-500">Push-to-talk is off</small>
+            <strong class="block text-sm font-semibold text-slate-700">Waiting for wake phrase</strong>
+            <small class="text-xs text-slate-500">Or use Talk as fallback</small>
           </div>
         </li>
         <li class="flex gap-2.5">

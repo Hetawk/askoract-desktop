@@ -1,7 +1,7 @@
 # AskOrAct Desktop project brief
 
-**Status:** early development; synthetic review UI, local transcription, and
-optional demo feedback are implemented with explicit turn-taking
+**Status:** early development; wake-phrase conversation loop, auto camera,
+local Whisper transcription, and auto recommend-only feedback are in place
 
 **Last updated:** 2026-12-02
 
@@ -31,19 +31,15 @@ does not replace those requirements or claim that they are met.
 - **First workflow:** recommendation review at a 1280×800 desktop viewport,
   selected by the project owner on 2026-11-27. The exact user journey still
   needs a design brief.
-- **Requested visible areas:** a viewport-filling live conversation and
-  transcript as the primary workspace, with larger readable text; push-to-talk
-  controls and tabbed feedback, review, and workflow tools remain grouped in a
-  right-hand panel. The page itself stays fixed-height, with overflow contained
-  within transcript/tool panels. Robot speaking or motion is not shown as
-  telemetry; only the local voice state and explicit system-voice playback are
-  represented.
-- **Prototype behavior:** synthetic content and human-controlled push-to-talk.
-  Whisper.cpp transcribes locally; audio is held in memory only. Transcript
-  text remains in UI memory and is never persisted. The local model download
-  reports percentage progress and is verified before use. Optional Qwen
-  feedback is disabled until a user confirms the text is synthetic/non-sensitive
-  and explicitly requests feedback. See
+- **Requested visible areas:** a viewport-filling live conversation with a
+  circular camera preview above the transcript; wake-phrase / Talk controls and
+  tabbed Response / Review / Workflow tools on the right. Fixed-height page with
+  overflow contained in panels. Robot speaking or motion is not shown as
+  telemetry; only local voice state and optional system-voice playback.
+- **Conversation behavior:** wake phrase first (`Hey AskOrAct`, configurable);
+  Whisper.cpp transcribes locally in Tauri; camera defaults on; after End turn /
+  silence, validated transcript auto-requests recommend-only Qwen feedback.
+  Fail closed on empty/noise. See
   [`ADR-0002`](./decisions/ADR-0002-recommendation-review-prototype.md).
 - **Brand asset:** use the project owner's intended robot mascot,
   [`logo_futuristic-robot-doctor-ui-assistant.png`](../src/assets/logo_futuristic-robot-doctor-ui-assistant.png).

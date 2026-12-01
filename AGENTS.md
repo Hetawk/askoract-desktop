@@ -36,26 +36,29 @@ claim an unrun build, visual review, or accessibility check as passed.
   recommendations; do not reimplement clinical logic in Vue, Rust, or Go.
 - Do not add a Go service without a distinct, documented responsibility.
 - Do not introduce patient data, credentials, or real clinical workflows into
-  the starter shell. Use synthetic data unless approved otherwise.
+  the starter shell unless explicitly approved for a gated training path.
 - Keep recommendations visibly separate from actions. Never send, sign, write
   to a record, or trigger a clinical action from the UI.
 - Voice status and robot motion must be observable, not invented: physical
   movement indicators require authorized controller telemetry, and the UI must
   never dispatch actuator commands.
-- Use synthetic workflow data only. Push-to-talk transcription is local via
-  Whisper.cpp; audio must not be uploaded or saved. Camera preview is explicit
-  Start/Stop only (never ambient); frames stay in local memory unless a future
-  gated vision upload is enabled with non-sensitive confirmation. The optional
-  Qwen demo route may receive transcript text only after explicit
-  non-sensitive-content confirmation and a separate user action. Keep Qwen
-  credentials in the Python backend environment, never in the frontend.
+- Wake-phrase-first UX (default `Hey AskOrAct`, configurable) with an
+  accessible Talk fallback. Local utterance transcription uses Whisper.cpp in
+  Tauri; audio must not be uploaded or saved. Web Speech may listen for the
+  wake phrase while idle where the runtime supports it.
+- Camera opens by default on load (circular preview); Stop camera remains.
+  Frames stay in local memory unless a future gated vision upload is enabled.
+- After a completed turn, validated transcript text may auto-request local
+  Qwen feedback (fail closed on empty/noise). Keep Qwen credentials in the
+  Python backend environment, never in the frontend. Lock input while
+  listening, thinking, or speaking.
 - System-voice playback is optional, user-triggered, and must never start
   automatically. Do not send robot commands or infer physical movement.
 - Show workflow progress and feedback with safe status/error details; never
   expose PHI in logs, screenshots, or notifications.
-- Keep consent, capture, transcript handling, retention, and stop behavior
-  visible and tested. Never send or persist transcripts without an explicit
-  confirmation; the demo confirmation must exclude patient data and PHI.
+- Keep capture, retention, and stop behavior visible and tested. Prefer clean
+  product language (ask / recommend / abstain / escalate) with one concise
+  research/recommend-only line — avoid disclaimer walls.
 - Add only the Tauri commands and capabilities needed for a specific feature;
   avoid generic shell, filesystem, or network access.
 - Do not assume API routes or response shapes. Confirm them in the Python API
