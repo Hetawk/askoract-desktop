@@ -20,18 +20,21 @@ describe("AskOrAct recommendation review", () => {
     expect(wrapper.text()).toContain("Whisper.cpp · local");
     expect(wrapper.text()).toContain("Qwen communication feedback");
     expect(wrapper.text()).toContain("Start listening");
+    expect(wrapper.text()).toContain("Start camera");
+    expect(wrapper.text()).toContain("Look-at preview");
     expect(wrapper.text()).toContain("Review draft before feedback");
     expect(wrapper.find('aside[aria-label="Conversation controls and tools"]').exists()).toBe(true);
     expect(wrapper.find("div.h-dvh.overflow-hidden").exists()).toBe(true);
     expect(wrapper.get('[role="log"] p').classes()).toContain("text-xl");
     expect(wrapper.text()).toMatch(/Checking local API|Local API connected|API not connected/);
-    expect(wrapper.text()).toContain("Audio stays on this device");
+    expect(wrapper.text()).toContain("Audio and camera frames stay on this device");
     expect(wrapper.find("audio").exists()).toBe(false);
     expect(wrapper.find("input[type='file']").exists()).toBe(false);
 
     await wrapper.get("#review-tab").trigger("click");
     expect(wrapper.text()).toContain("Evidence & missing information");
     expect(wrapper.text()).toContain("Synthetic recommendation");
+    expect(wrapper.text()).toContain("Synthetic fixture");
 
     await wrapper.get("#workflow-tab").trigger("click");
     expect(wrapper.text()).toContain("Workflow activity");
@@ -51,9 +54,49 @@ describe("AskOrAct recommendation review", () => {
     expect(wrapper.text()).toContain(
       "Local voice is available in the desktop app after the Whisper model is installed",
     );
+    expect(wrapper.text()).toContain("Voice session unavailable");
+    expect(wrapper.text()).toContain("Voice unavailable for a new turn");
+  });
+
+  it("keeps reviewed drafts when Start listening fails", async () => {
+    const wrapper = mount(App);
+    await wrapper.get("#transcript-draft").setValue(
+      "Synthetic demo sentence that already passed review.",
+    );
+    await wrapper
+      .findAll("button")
+      .find((button) => button.text().includes("Confirm draft"))!
+      .trigger("click");
+    expect(wrapper.text()).toContain("Transcript draft confirmed");
+
+    const startButton = wrapper
+      .findAll("button")
+      .find((button) => button.text().trim() === "Start listening");
+    await startButton!.trigger("click");
+
+    expect(wrapper.text()).toContain("Transcript draft confirmed");
     expect(
-      wrapper.get('aside[aria-label="Conversation controls and tools"] [role="status"]').text(),
-    ).toBe("Voice session unavailable");
+      (wrapper.get("#request-feedback").element as HTMLButtonElement).disabled,
+    ).toBe(true);
+  });
+
+  it("shows simulated recapture evidence when a camera quality cue asks for it", async () => {
+    const wrapper = mount(ReviewPanels, {
+      props: {
+        cameraQualityCue: {
+          level: "blurry",
+          score: 0.1,
+          label: "Local demo cue: blurry / soft — consider recapture",
+          suggestRecapture: true,
+          capturedAt: 1,
+          retention: "local_memory_only",
+        },
+      },
+    });
+
+    expect(wrapper.text()).toContain("Ask to recapture (simulated)");
+    expect(wrapper.text()).toContain("Simulated evidence");
+    expect(wrapper.text()).toContain("Local camera still");
   });
 
   it("keeps the transcript empty until local speech updates arrive", () => {

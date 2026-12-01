@@ -171,4 +171,23 @@ describe("feedback request lifecycle", () => {
     expect(wrapper.text()).toContain("Local API connected");
     expect(wrapper.text()).toContain("Local feedback API connected");
   });
+
+  it("preserves draft confirmation when Start listening fails", async () => {
+    mocks.startVoiceCapture.mockRejectedValue(new Error("no mic"));
+    const wrapper = mount(App);
+    await flushPromises();
+
+    await completeTurnWithTranscript(wrapper, "Confirmed synthetic sentence for draft retention.");
+    expect(wrapper.text()).toContain("Transcript draft confirmed");
+
+    await wrapper
+      .findAll("button")
+      .find((button) => button.text().trim() === "Start listening")!
+      .trigger("click");
+    await flushPromises();
+
+    expect(mocks.startVoiceCapture).toHaveBeenCalled();
+    expect(wrapper.text()).toContain("Transcript draft confirmed");
+    expect(wrapper.text()).toContain("Voice unavailable for a new turn");
+  });
 });

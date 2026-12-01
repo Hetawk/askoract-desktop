@@ -137,10 +137,15 @@ not imply the physical robot is moving.
   legible in the tools panel.
 - Push-to-talk uses local Whisper.cpp transcription; raw audio is not uploaded
   or written to disk. The transcript exists in app memory for the session.
+- Workstation camera preview uses explicit Start/Stop camera (never ambient).
+  Live preview and stills stay in local memory; low-rate local quality cues can
+  feed a Simulated ask_to_recapture recommendation in Review. Vision API frame
+  upload is UI-gated and not enabled in this build.
 - Turn-taking is explicit: Start listening → Stop listening · end turn
   (Esc also stops) → review/edit draft → confirm draft → optional Qwen
-  feedback. Feedback is blocked while the microphone is active. Empty,
-  too-short, and noise-like drafts are rejected with clear validation messages.
+  feedback. Feedback is blocked while the microphone is active. Failed Start
+  listening keeps an already-confirmed draft. Empty, too-short, and noise-like
+  drafts are rejected with clear validation messages.
 - The ~74 MiB Whisper model is downloaded only on request, with visible
   percentage progress and size/SHA-256 verification before it is marked ready.
 - Qwen feedback sends only transcript text after an explicit non-sensitive demo

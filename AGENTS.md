@@ -43,10 +43,12 @@ claim an unrun build, visual review, or accessibility check as passed.
   movement indicators require authorized controller telemetry, and the UI must
   never dispatch actuator commands.
 - Use synthetic workflow data only. Push-to-talk transcription is local via
-  Whisper.cpp; audio must not be uploaded or saved. The optional Qwen demo
-  route may receive transcript text only after explicit non-sensitive-content
-  confirmation and a separate user action. Keep Qwen credentials in the
-  Python backend environment, never in the frontend.
+  Whisper.cpp; audio must not be uploaded or saved. Camera preview is explicit
+  Start/Stop only (never ambient); frames stay in local memory unless a future
+  gated vision upload is enabled with non-sensitive confirmation. The optional
+  Qwen demo route may receive transcript text only after explicit
+  non-sensitive-content confirmation and a separate user action. Keep Qwen
+  credentials in the Python backend environment, never in the frontend.
 - System-voice playback is optional, user-triggered, and must never start
   automatically. Do not send robot commands or infer physical movement.
 - Show workflow progress and feedback with safe status/error details; never

@@ -1,3 +1,38 @@
+<script setup lang="ts">
+import { computed } from "vue";
+import type { CameraQualityCue } from "../types/camera";
+
+const props = defineProps<{
+  cameraQualityCue?: CameraQualityCue | null;
+}>();
+
+const usesCameraCue = computed(
+  () => Boolean(props.cameraQualityCue?.suggestRecapture),
+);
+
+const recommendationLabel = computed(() =>
+  usesCameraCue.value ? "ASK · recapture" : "ASK",
+);
+
+const recommendationTitle = computed(() =>
+  usesCameraCue.value
+    ? "Ask to recapture (simulated)"
+    : "Request the missing context",
+);
+
+const recommendationBody = computed(() =>
+  usesCameraCue.value
+    ? "A local camera quality cue suggests the last still may be too noisy for a demo “look-at” pass. This is Simulated evidence for a Paper 4-style ask_to_recapture recommendation — not a clinical image read, and nothing was ordered or executed."
+    : "This illustrative example is incomplete. It demonstrates a recommendation label, not an action or clinical assessment.",
+);
+
+const evidenceSource = computed(() =>
+  usesCameraCue.value
+    ? "Local camera still (memory only) + synthetic fixture"
+    : "Synthetic fixture",
+);
+</script>
+
 <template>
   <div class="grid grid-cols-1 gap-4">
     <section
@@ -14,13 +49,12 @@
           </h2>
         </div>
         <span class="rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-1 text-sm font-extrabold tracking-wider text-emerald-900">
-          ASK
+          {{ recommendationLabel }}
         </span>
       </div>
-      <h3 class="mb-1.5 text-base font-bold text-slate-800">Request the missing context</h3>
+      <h3 class="mb-1.5 text-base font-bold text-slate-800">{{ recommendationTitle }}</h3>
       <p class="mb-4 text-sm leading-6 text-slate-600">
-        This illustrative example is incomplete. It demonstrates a recommendation
-        label, not an action or clinical assessment.
+        {{ recommendationBody }}
       </p>
       <div class="flex flex-wrap gap-2" aria-label="Recommendation labels">
         <span class="rounded-md border border-emerald-200 bg-emerald-50 px-2.5 py-1 text-xs font-bold text-emerald-900">Ask</span>
@@ -52,13 +86,19 @@
           <dt class="text-sm text-slate-600">Supporting details</dt>
           <dd class="m-0 text-right text-sm font-semibold text-slate-700">Not included</dd>
         </div>
-        <div class="flex justify-between gap-4 py-3 last:pb-0">
+        <div class="flex justify-between gap-4 py-3">
           <dt class="text-sm text-slate-600">Data source</dt>
-          <dd class="m-0 text-right text-sm font-semibold text-slate-700">Synthetic fixture</dd>
+          <dd class="m-0 text-right text-sm font-semibold text-slate-700">{{ evidenceSource }}</dd>
+        </div>
+        <div v-if="cameraQualityCue" class="flex justify-between gap-4 py-3 last:pb-0">
+          <dt class="text-sm text-slate-600">Camera quality cue</dt>
+          <dd class="m-0 max-w-[14rem] text-right text-sm font-semibold text-amber-900">
+            Simulated · {{ cameraQualityCue.label }}
+          </dd>
         </div>
       </dl>
       <p class="mb-0 mt-4 text-xs text-slate-500">
-        No real patient record or live evidence is loaded.
+        No real patient record or live clinical evidence is loaded. Camera cues are local demo heuristics.
       </p>
     </section>
   </div>

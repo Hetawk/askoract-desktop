@@ -6,11 +6,11 @@ AskOrAct's Python API remains the source of agent policy and runtime behavior;
 Go is deferred until a separate service responsibility is established.
 
 The primary screen is a fixed-height conversation workspace: the live transcript
-fills the left side, while push-to-talk and the Feedback, Review, and Workflow
-tools stay together on the right. The page itself does not scroll; long
-conversation and tool content scroll inside their panels. Use synthetic,
-non-sensitive demo text only. This prototype is not clinical decision support
-and does not control a robot.
+fills the left side, while push-to-talk, an explicit Start/Stop camera preview,
+and the Feedback, Review, and Workflow tools stay together on the right. The
+page itself does not scroll; long conversation and tool content scroll inside
+their panels. Use synthetic, non-sensitive demo text only. This prototype is
+not clinical decision support and does not control a robot.
 
 ## Development
 
@@ -73,17 +73,28 @@ stored in the Git repository. If it is absent on another computer, the same
 download control installs it there.
 
 The Qwen URL/key and `DATABASE_URL` belong to the Python backend, never the
-packaged Vue/Tauri client. For local development:
+packaged Vue/Tauri client. Variable **names** (see `.env.example`):
 
-1. Copy `.env.example` to `.env` and set `QWEN_API_URL`, `QWEN_API_KEY`, and
-   (if needed) `QWEN_MODEL` (`qwen3.8-max` is the default). Keep `.env`
-   private; never paste secret values into source files or logs.
-2. From the repository root, install the backend extras in a virtual
+- `QWEN_API_URL` — HTTPS OpenAI-compatible base (HTTP allowed only for localhost)
+- `QWEN_API_KEY` — server-side bearer token (never put in `VITE_*`)
+- `QWEN_MODEL` — optional; defaults to `qwen3.8-max`
+- `DATABASE_URL` — optional metadata DB only
+
+For local development (API + desktop + camera):
+
+1. Copy `.env.example` to `.env` and paste real `QWEN_*` values yourself.
+   Keep `.env` private; never paste secret values into source files, chat, or logs.
+2. From the AskOrAct parent root, install the backend extras in a virtual
    environment: `python3 -m venv .venv && .venv/bin/python -m pip install -e '.[api,database]'`.
-3. Run `sh desktop/commands`. It starts the local API if one is not already
-   responding. To run only the API, use `sh desktop/commands-backend` in a
-   separate terminal.
-4. To apply the additive, metadata-only PostgreSQL schema, run
+3. Run `sh desktop/commands` (or `./commands` from this directory). It starts
+   the local API if one is not already responding. To run only the API, use
+   `sh desktop/commands-backend` in a separate terminal.
+4. Open the Tauri window, or use `npm run dev` at <http://localhost:1420> for
+   a browser preview. Camera works via `getUserMedia` on localhost / desktop
+   even when the Whisper native build is blocked — use **Start camera** /
+   **Stop camera** (never ambient). Capture still runs a local quality cue;
+   vision API upload is not enabled in this build.
+5. To apply the additive, metadata-only PostgreSQL schema, run
    `sh desktop/commands-backend --migrate`. The migration is not automatic.
 
 The development API binds to `127.0.0.1:8765`; do not expose this unauthenticated

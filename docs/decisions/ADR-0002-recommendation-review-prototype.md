@@ -65,3 +65,18 @@ contracts are not yet ready.
   text-to-speech engine.
 - The optional PostgreSQL schema is limited to fixed workflow metadata and
   allowlisted error codes. It has no transcript, audio, or free-text columns.
+
+## Implementation update — 2026-12-02 (camera preview)
+
+- Workstation camera preview uses WebView `getUserMedia` with explicit
+  Start/Stop camera controls. The camera is never ambient or always-on.
+- Preview and still frames stay in local memory. Periodic low-rate snapshots
+  and on-demand Capture still produce local-only quality cues labeled as
+  synthetic/demo evidence for Paper 4-style ask_to_recapture demos.
+- Vision/API frame upload is gated in UI and not enabled in this build; any
+  future upload must require non-sensitive confirmation plus an explicit send.
+- Tauri allows Camera/Microphone permission prompts from the webview; macOS
+  Info.plist includes `NSCameraUsageDescription`, and signed macOS builds use
+  camera/microphone entitlements. OS privacy toggles still apply.
+- Recommendations informed by camera cues remain display-only (recommend ≠
+  execute).

@@ -165,6 +165,24 @@ const phaseOrder: TurnPhase[] = ["ready", "listening", "processing", "review", "
       {{ errorMessage }}
     </p>
 
+    <div
+      v-if="turnPhase === 'unavailable' || state === 'error' || state === 'unavailable'"
+      class="mt-3 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2.5"
+      role="status"
+      aria-live="polite"
+    >
+      <p class="mb-1 text-xs font-bold text-amber-950">Voice unavailable for a new turn</p>
+      <p class="mb-0 text-xs leading-5 text-amber-900">
+        {{
+          state === "model_missing"
+            ? "Download the verified Whisper model to enable local push-to-talk. Browser-only preview can still use the camera panel."
+            : state === "unavailable"
+              ? "Local voice capture is not available in this runtime. Open the Tauri desktop app after the model is installed."
+              : "Fix the issue below, then try Start listening again. Any reviewed transcript draft is kept if listening did not start."
+        }}
+      </p>
+    </div>
+
     <button
       v-if="state === 'model_missing' || modelInstallFailed"
       class="mt-3 min-h-11 w-full rounded-lg bg-cyan-900 px-4 py-2.5 text-sm font-bold text-white transition-colors hover:bg-cyan-950 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-cyan-800"

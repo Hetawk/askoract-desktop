@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, ref, watch } from "vue";
+import CameraPanel from "./components/CameraPanel.vue";
 import ReviewPanels from "./components/ReviewPanels.vue";
 import QwenFeedbackPanel from "./components/QwenFeedbackPanel.vue";
 import TopBar from "./components/TopBar.vue";
@@ -15,6 +16,7 @@ import {
 } from "./services/voice";
 import { checkDemoApi, requestDemoFeedback } from "./services/feedback";
 import { validateTranscriptDraft } from "./services/transcriptValidation";
+import type { CameraQualityCue } from "./types/camera";
 import type { TurnPhase } from "./types/interaction";
 import type { TranscriptEntry, VoiceSessionState, VoiceUpdate } from "./types/voice";
 
@@ -39,6 +41,7 @@ const modelDownloadProgress = ref<number | null>(null);
 const modelInstalled = ref(false);
 const modelInstallFailed = ref(false);
 const turnComplete = ref(false);
+const cameraQualityCue = ref<CameraQualityCue | null>(null);
 let unlisten: (() => void) | undefined;
 let nextEntryId = 0;
 let apiCheckRequestId = 0;
@@ -194,16 +197,21 @@ onUnmounted(() => {
 
 async function startListening() {
   stopSpeaking();
-  turnComplete.value = false;
-  draftConfirmed.value = false;
+  const previousTurnComplete = turnComplete.value;
+  const previousConfirmed = draftConfirmed.value;
   validationMessage.value = "";
   feedbackError.value = "";
   state.value = "requesting";
   errorMessage.value = "";
   try {
     await startVoiceCapture();
+    // Only clear draft confirmation after listening actually starts.
+    turnComplete.value = false;
+    draftConfirmed.value = false;
   } catch {
     state.value = "error";
+    turnComplete.value = previousTurnComplete;
+    draftConfirmed.value = previousConfirmed;
     errorMessage.value =
       "Local voice is available in the desktop app after the Whisper model is installed and microphone access is allowed.";
   }
@@ -350,7 +358,7 @@ function stopSpeaking() {
             Conversation
           </h1>
           <p class="mb-0 hidden text-xs text-slate-600 sm:block">
-            Speak a turn, stop listening, review the transcript, then request feedback.
+            Speak a turn, stop listening, review the transcript, then request feedback. Camera is optional and off until you start it.
           </p>
         </div>
         <div class="shrink-0 rounded-lg border border-slate-200 bg-white px-3 py-2 text-right">
@@ -380,18 +388,22 @@ function stopSpeaking() {
         />
 
         <aside class="flex min-h-0 min-w-0 flex-col gap-3 overflow-hidden" aria-label="Conversation controls and tools">
-          <VoicePanel
-            :state="state"
-            :turn-phase="turnPhase"
-            :error-message="errorMessage"
-            :assistant-speaking="assistantSpeaking"
-            :model-progress="modelDownloadProgress"
-            :model-installed="modelInstalled"
-            :model-install-failed="modelInstallFailed"
-            @install="installModel"
-            @start="startListening"
-            @stop="stopListening"
-          />
+          <div class="flex min-h-0 shrink-0 flex-col gap-3 overflow-y-auto max-h-[52%]">
+            <VoicePanel
+              :state="state"
+              :turn-phase="turnPhase"
+              :error-message="errorMessage"
+              :assistant-speaking="assistantSpeaking"
+              :model-progress="modelDownloadProgress"
+              :model-installed="modelInstalled"
+              :model-install-failed="modelInstallFailed"
+              @install="installModel"
+              @start="startListening"
+              @stop="stopListening"
+            />
+
+            <CameraPanel @quality-cue="cameraQualityCue = $event" />
+          </div>
 
           <nav
             class="flex shrink-0 gap-1 rounded-xl border border-slate-200 bg-white p-1"
@@ -462,7 +474,7 @@ function stopSpeaking() {
             role="tabpanel"
             aria-labelledby="review-tab"
           >
-          <ReviewPanels />
+          <ReviewPanels :camera-quality-cue="cameraQualityCue" />
           </div>
           <div
             v-else
@@ -477,7 +489,7 @@ function stopSpeaking() {
       </div>
 
       <footer class="shrink-0 border-t border-slate-200 pt-2 text-[0.68rem] leading-4 text-slate-600">
-        Synthetic demo only · Audio stays on this device · Transcript text is sent to Qwen only after review, confirmation, and an explicit request · Recommendations are not actions · No robot controls are connected.
+        Synthetic demo only · Audio and camera frames stay on this device · Transcript text is sent to Qwen only after review, confirmation, and an explicit request · Camera never uploads silently · Recommendations are not actions · No robot controls are connected.
       </footer>
     </main>
   </div>
