@@ -207,7 +207,8 @@ describe("AskOrAct recommendation review", () => {
     });
 
     expect(wrapper.text()).toContain("Local feedback API not connected");
-    expect(wrapper.text()).toContain("sh desktop/commands-backend");
+    expect(wrapper.text()).toContain(".\\commands-backend.ps1");
+    expect(wrapper.text()).toContain("./commands-backend");
     expect((wrapper.get("#request-feedback").element as HTMLButtonElement).disabled).toBe(true);
 
     await wrapper.get('[aria-label="Retry local feedback API connection"]').trigger("click");

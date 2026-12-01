@@ -5,6 +5,11 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
+    "start": "node scripts/start-dev.mjs",
+    "desktop": "node scripts/start-dev.mjs",
+    "start:tauri": "node scripts/start-dev.mjs --tauri",
+    "start:vite": "node scripts/start-dev.mjs --vite",
+    "backend": "node scripts/run-backend.mjs",
     "build": "npm run typecheck && vite build",
     "typecheck": "vue-tsc --noEmit",
     "test": "vitest run src",

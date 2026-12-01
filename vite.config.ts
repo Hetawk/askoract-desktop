@@ -16,7 +16,9 @@ export default defineConfig(() => ({
   server: {
     port: 1420,
     strictPort: true,
-    host: host || false,
+    // Prefer IPv4 loopback so http://127.0.0.1:1420 works on Windows
+    // (host: false / "localhost" can bind ::1 only and refuse 127.0.0.1).
+    host: host || "127.0.0.1",
     hmr: host
       ? {
           protocol: "ws",
