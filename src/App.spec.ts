@@ -19,7 +19,8 @@ describe("AskOrAct recommendation review", () => {
     expect(wrapper.text()).toContain("Live transcript");
     expect(wrapper.text()).toContain("Whisper.cpp · local");
     expect(wrapper.text()).toContain("Qwen communication feedback");
-    expect(wrapper.text()).toContain("Start push-to-talk");
+    expect(wrapper.text()).toContain("Start listening");
+    expect(wrapper.text()).toContain("Review draft before feedback");
     expect(wrapper.find('aside[aria-label="Conversation controls and tools"]').exists()).toBe(true);
     expect(wrapper.find("div.h-dvh.overflow-hidden").exists()).toBe(true);
     expect(wrapper.get('[role="log"] p').classes()).toContain("text-xl");
@@ -41,9 +42,9 @@ describe("AskOrAct recommendation review", () => {
     const wrapper = mount(App);
     const startButton = wrapper
       .findAll("button")
-      .find((button) => button.text().trim() === "Start push-to-talk");
+      .find((button) => button.text().trim() === "Start listening");
     if (!startButton) {
-      throw new Error("Push-to-talk start button was not rendered.");
+      throw new Error("Start listening button was not rendered.");
     }
     await startButton.trigger("click");
 
@@ -60,7 +61,7 @@ describe("AskOrAct recommendation review", () => {
       props: { entries: [], state: "idle" },
     });
 
-    expect(wrapper.text()).toContain("Start push-to-talk to see your words appear here.");
+    expect(wrapper.text()).toContain("Start listening, speak a short synthetic demo turn");
     expect(wrapper.get('[role="log"]').text()).not.toContain("synthetic referral");
   });
 
@@ -85,13 +86,13 @@ describe("AskOrAct recommendation review", () => {
     expect(log.scrollTop).toBe(480);
   });
 
-  it("offers an explicit stop control while the microphone is active", async () => {
+  it("offers an explicit stop-listening control while the microphone is active", async () => {
     const wrapper = mount(VoicePanel, {
-      props: { state: "listening", errorMessage: "" },
+      props: { state: "listening", errorMessage: "", turnPhase: "listening" },
     });
 
     const stopButton = wrapper.get("button");
-    expect(stopButton.text()).toBe("Stop microphone");
+    expect(stopButton.text()).toBe("Stop listening · end turn");
     await stopButton.trigger("click");
     expect(wrapper.emitted("stop")).toHaveLength(1);
   });
@@ -122,35 +123,43 @@ describe("AskOrAct recommendation review", () => {
     expect(wrapper.get("div.grid").classes()).not.toContain("sm:grid-cols-2");
   });
 
-  it("requires non-sensitive demo confirmation and resets it for new transcript text", async () => {
+  it("requires draft review plus non-sensitive confirmation before feedback", async () => {
     const wrapper = mount(QwenFeedbackPanel, {
       props: {
-        transcript: "Synthetic demo sentence.",
+        transcript: "Synthetic demo sentence for feedback request.",
         loading: false,
         errorMessage: "",
         apiStatus: "connected",
+        draftConfirmed: false,
+        blockedReason: "Confirm you have reviewed and edited the transcript draft.",
       },
     });
 
     const requestButton = wrapper.get("#request-feedback");
     expect((requestButton.element as HTMLButtonElement).disabled).toBe(true);
+    expect(wrapper.text()).toContain("Confirm you have reviewed");
 
+    await wrapper.setProps({
+      draftConfirmed: true,
+      blockedReason: "",
+    });
     await wrapper.get("input[type='checkbox']").setValue(true);
     expect((requestButton.element as HTMLButtonElement).disabled).toBe(false);
     await requestButton.trigger("click");
     expect(wrapper.emitted("request")).toHaveLength(1);
 
-    await wrapper.setProps({ transcript: "Another synthetic sentence." });
+    await wrapper.setProps({ transcript: "Another synthetic sentence for the next turn." });
     expect((wrapper.get("input[type='checkbox']").element as HTMLInputElement).checked).toBe(false);
   });
 
   it("explains how to restore a disconnected feedback API", async () => {
     const wrapper = mount(QwenFeedbackPanel, {
       props: {
-        transcript: "Synthetic demo sentence.",
+        transcript: "Synthetic demo sentence for feedback request.",
         loading: false,
         errorMessage: "",
         apiStatus: "disconnected",
+        draftConfirmed: true,
       },
     });
 
@@ -165,5 +174,27 @@ describe("AskOrAct recommendation review", () => {
   it("shows a clear local API connection state", () => {
     const wrapper = mount(TopBar, { props: { apiStatus: "connected" } });
     expect(wrapper.text()).toContain("Local API connected");
+  });
+
+  it("lets the clinician confirm an edited draft before feedback", async () => {
+    const wrapper = mount(TranscriptPanel, {
+      props: {
+        entries: [{ id: "1", text: "Original synthetic demo sentence here." }],
+        state: "idle",
+        turnPhase: "review",
+        draftText: "Original synthetic demo sentence here.",
+      },
+    });
+
+    await wrapper.get("#transcript-draft").setValue("Edited synthetic demo sentence for review.");
+    expect(wrapper.emitted("update:draftText")?.[0]?.[0]).toBe(
+      "Edited synthetic demo sentence for review.",
+    );
+
+    await wrapper
+      .findAll("button")
+      .find((button) => button.text().includes("Confirm draft"))!
+      .trigger("click");
+    expect(wrapper.emitted("confirmDraft")).toHaveLength(1);
   });
 });

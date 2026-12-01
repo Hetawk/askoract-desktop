@@ -46,6 +46,15 @@ contracts are not yet ready.
   endpoint only after an explicit confirmation that the demo text is synthetic
   and non-sensitive and a separate feedback request. No transcript or
   feedback is persisted by the API or PostgreSQL.
+
+## Implementation update — 2026-12-02
+
+- Turn-taking is clinician-controlled: Start listening → Stop listening · end
+  turn (Esc also stops) → review/edit draft → confirm draft → optional Qwen
+  feedback. Feedback requests are blocked while the microphone is active.
+- Empty, too-short, and noise-like drafts fail closed with clear validation
+  copy. Feedback remains recommendation-style demo output, not an executed
+  clinical action.
 - The Qwen API URL, key, and model (`qwen3.8-max`) are backend-side settings.
   The development launcher reads them from the ignored desktop `.env`; the API
   binds to loopback. Do not expose this unauthenticated demo API publicly.

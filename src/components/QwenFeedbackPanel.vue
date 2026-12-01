@@ -1,12 +1,23 @@
 <script setup lang="ts">
-import { ref, watch } from "vue";
+import { computed, ref, watch } from "vue";
+import type { TurnPhase } from "../types/interaction";
 
-const props = defineProps<{
-  transcript: string;
-  loading: boolean;
-  errorMessage: string;
-  apiStatus: "checking" | "connected" | "disconnected";
-}>();
+const props = withDefaults(
+  defineProps<{
+    transcript: string;
+    loading: boolean;
+    errorMessage: string;
+    apiStatus: "checking" | "connected" | "disconnected";
+    turnPhase?: TurnPhase;
+    blockedReason?: string;
+    draftConfirmed?: boolean;
+  }>(),
+  {
+    turnPhase: "ready",
+    blockedReason: "",
+    draftConfirmed: false,
+  },
+);
 
 const emit = defineEmits<{
   request: [];
@@ -20,6 +31,16 @@ watch(
   () => {
     confirmedNonSensitive.value = false;
   },
+);
+
+const canRequest = computed(
+  () =>
+    confirmedNonSensitive.value &&
+    props.draftConfirmed &&
+    Boolean(props.transcript.trim()) &&
+    !props.loading &&
+    props.apiStatus === "connected" &&
+    !props.blockedReason,
 );
 </script>
 
@@ -38,8 +59,9 @@ watch(
     </div>
 
     <p class="mb-3 text-xs leading-5 text-slate-600">
-      Audio stays on this device. Only transcript text is sent to Qwen after you
-      confirm and request feedback. Use synthetic, non-sensitive text only.
+      Stop listening first. Review and confirm the transcript draft, then send
+      synthetic demo text only. Feedback is a recommendation-style response, not
+      an action.
     </p>
 
     <div
@@ -81,11 +103,27 @@ watch(
       </p>
     </div>
 
+    <div
+      v-if="blockedReason"
+      class="mb-3 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-xs leading-5 text-amber-950"
+      role="status"
+    >
+      {{ blockedReason }}
+    </div>
+    <div
+      v-else-if="draftConfirmed"
+      class="mb-3 rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-2 text-xs leading-5 text-emerald-950"
+      role="status"
+    >
+      Transcript draft confirmed for this turn. Request feedback when ready.
+    </div>
+
     <label class="flex items-start gap-2 rounded-lg border border-amber-200 bg-amber-50 p-3 text-xs leading-5 text-amber-950">
       <input
         v-model="confirmedNonSensitive"
         class="mt-1 h-4 w-4 shrink-0 accent-cyan-800"
         type="checkbox"
+        :disabled="Boolean(blockedReason) && !draftConfirmed"
       />
       <span>I confirm this is synthetic, non-sensitive demo text and agree to send its transcript to Qwen.</span>
     </label>
@@ -94,12 +132,7 @@ watch(
       id="request-feedback"
       class="mt-3 min-h-11 w-full rounded-lg bg-cyan-900 px-4 py-2.5 text-sm font-bold text-white transition-colors hover:bg-cyan-950 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-cyan-800 disabled:cursor-not-allowed disabled:bg-slate-300 disabled:text-slate-600"
       type="button"
-      :disabled="
-        !confirmedNonSensitive ||
-        !transcript.trim() ||
-        loading ||
-        apiStatus !== 'connected'
-      "
+      :disabled="!canRequest"
       @click="emit('request')"
     >
       {{ loading ? "Getting feedback…" : "Get Qwen demo feedback" }}

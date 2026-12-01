@@ -1,9 +1,9 @@
 # AskOrAct Desktop project brief
 
 **Status:** early development; synthetic review UI, local transcription, and
-optional demo feedback are implemented
+optional demo feedback are implemented with explicit turn-taking
 
-**Last updated:** 2026-11-27
+**Last updated:** 2026-12-02
 
 **Source of truth:** this brief records product intent and open decisions; accepted
 technical choices are recorded under [`decisions/`](./decisions/).
@@ -137,6 +137,10 @@ not imply the physical robot is moving.
   legible in the tools panel.
 - Push-to-talk uses local Whisper.cpp transcription; raw audio is not uploaded
   or written to disk. The transcript exists in app memory for the session.
+- Turn-taking is explicit: Start listening → Stop listening · end turn
+  (Esc also stops) → review/edit draft → confirm draft → optional Qwen
+  feedback. Feedback is blocked while the microphone is active. Empty,
+  too-short, and noise-like drafts are rejected with clear validation messages.
 - The ~74 MiB Whisper model is downloaded only on request, with visible
   percentage progress and size/SHA-256 verification before it is marked ready.
 - Qwen feedback sends only transcript text after an explicit non-sensitive demo

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted, onUnmounted, ref } from "vue";
+import { computed, onMounted, onUnmounted, ref, watch } from "vue";
 import ReviewPanels from "./components/ReviewPanels.vue";
 import QwenFeedbackPanel from "./components/QwenFeedbackPanel.vue";
 import TopBar from "./components/TopBar.vue";
@@ -14,11 +14,16 @@ import {
   subscribeToVoiceUpdates,
 } from "./services/voice";
 import { checkDemoApi, requestDemoFeedback } from "./services/feedback";
+import { validateTranscriptDraft } from "./services/transcriptValidation";
+import type { TurnPhase } from "./types/interaction";
 import type { TranscriptEntry, VoiceSessionState, VoiceUpdate } from "./types/voice";
 
 const state = ref<VoiceSessionState>("idle");
 const errorMessage = ref("");
 const transcript = ref<TranscriptEntry[]>([]);
+const draftText = ref("");
+const draftConfirmed = ref(false);
+const validationMessage = ref("");
 const transcriptText = computed(() =>
   transcript.value.map((entry) => entry.text).join("\n").trim(),
 );
@@ -33,13 +38,85 @@ const activePanel = ref<"feedback" | "review" | "workflow">("feedback");
 const modelDownloadProgress = ref<number | null>(null);
 const modelInstalled = ref(false);
 const modelInstallFailed = ref(false);
+const turnComplete = ref(false);
 let unlisten: (() => void) | undefined;
 let nextEntryId = 0;
 let apiCheckRequestId = 0;
 
 const feedbackMatchesTranscript = computed(
-  () => feedbackTranscript.value === transcriptText.value,
+  () => feedbackTranscript.value === draftText.value.trim(),
 );
+
+const micBusy = computed(
+  () =>
+    state.value === "listening" ||
+    state.value === "requesting" ||
+    state.value === "transcribing",
+);
+
+const turnPhase = computed<TurnPhase>(() => {
+  if (
+    state.value === "error" ||
+    state.value === "unavailable" ||
+    state.value === "model_missing"
+  ) {
+    return "unavailable";
+  }
+  if (
+    state.value === "checking_model" ||
+    state.value === "installing_model" ||
+    state.value === "requesting" ||
+    state.value === "transcribing"
+  ) {
+    return "processing";
+  }
+  if (state.value === "listening") {
+    return "listening";
+  }
+  if (feedbackLoading.value) {
+    return "awaiting_feedback";
+  }
+  if (feedback.value && feedbackMatchesTranscript.value) {
+    return "feedback_ready";
+  }
+  if (turnComplete.value || draftText.value.trim()) {
+    return "review";
+  }
+  return "ready";
+});
+
+const feedbackBlockedReason = computed(() => {
+  if (micBusy.value) {
+    return "Stop listening to end your turn, then review the transcript before requesting feedback.";
+  }
+  if (feedbackLoading.value) {
+    return "Feedback is already in progress for the submitted transcript.";
+  }
+  if (!draftText.value.trim()) {
+    return "Speak a turn or type a synthetic demo transcript before requesting feedback.";
+  }
+  if (!draftConfirmed.value) {
+    return "Confirm you have reviewed and edited the transcript draft.";
+  }
+  const validation = validateTranscriptDraft(draftText.value);
+  if (!validation.ok) {
+    return validation.reason;
+  }
+  return "";
+});
+
+watch(draftText, () => {
+  draftConfirmed.value = false;
+  validationMessage.value = "";
+  if (!feedbackLoading.value) {
+    feedbackError.value = "";
+  }
+});
+
+function syncDraftFromTranscript() {
+  draftText.value = transcriptText.value;
+  draftConfirmed.value = false;
+}
 
 function handleVoiceUpdate(update: VoiceUpdate) {
   state.value = update.state;
@@ -55,14 +132,25 @@ function handleVoiceUpdate(update: VoiceUpdate) {
       id: `segment-${++nextEntryId}`,
       text: update.text.trim(),
     });
+    if (!turnComplete.value || state.value === "listening" || state.value === "transcribing") {
+      draftText.value = transcriptText.value;
+      draftConfirmed.value = false;
+    }
+  }
+  if (update.state === "idle" && turnComplete.value) {
+    syncDraftFromTranscript();
+    activePanel.value = "feedback";
   }
   if (update.state === "error") {
+    turnComplete.value = false;
     errorMessage.value =
       update.errorCode === "microphone_permission_denied"
-        ? "Microphone permission was denied. Allow AskOrAct Desktop in macOS System Settings."
+        ? "Microphone permission was denied. Allow AskOrAct Desktop in System Settings."
         : update.errorCode === "model_missing"
           ? "The verified local Whisper model is not installed."
-          : "Voice capture stopped. Check microphone permission and local model setup.";
+          : update.errorCode === "transcription_overloaded"
+            ? "Listening stopped because audio queued faster than local transcription could process."
+            : "Voice capture stopped. Check microphone permission and local model setup.";
   }
 }
 
@@ -75,7 +163,15 @@ async function refreshApiStatus() {
   }
 }
 
+function onKeydown(event: KeyboardEvent) {
+  if (event.key === "Escape" && state.value === "listening") {
+    event.preventDefault();
+    void stopListening();
+  }
+}
+
 onMounted(async () => {
+  window.addEventListener("keydown", onKeydown);
   void refreshApiStatus();
   try {
     unlisten = await subscribeToVoiceUpdates(handleVoiceUpdate);
@@ -91,12 +187,17 @@ onMounted(async () => {
 });
 
 onUnmounted(() => {
+  window.removeEventListener("keydown", onKeydown);
   unlisten?.();
   stopSpeaking();
 });
 
 async function startListening() {
   stopSpeaking();
+  turnComplete.value = false;
+  draftConfirmed.value = false;
+  validationMessage.value = "";
+  feedbackError.value = "";
   state.value = "requesting";
   errorMessage.value = "";
   try {
@@ -127,30 +228,72 @@ async function installModel() {
 }
 
 async function stopListening() {
+  turnComplete.value = true;
   state.value = "transcribing";
   try {
     await stopVoiceCapture();
   } catch {
+    turnComplete.value = false;
     state.value = "error";
     errorMessage.value = "The local voice session could not be stopped cleanly.";
   }
 }
 
-async function getFeedback() {
-  if (feedbackLoading.value) {
+function confirmDraftReview() {
+  const validation = validateTranscriptDraft(draftText.value);
+  if (!validation.ok) {
+    draftConfirmed.value = false;
+    validationMessage.value = validation.reason;
     return;
   }
-  const text = transcriptText.value;
-  if (!text) {
-    feedbackError.value = "Add synthetic demo transcript text before requesting feedback.";
+  draftText.value = validation.normalized;
+  draftConfirmed.value = true;
+  validationMessage.value = "";
+  activePanel.value = "feedback";
+}
+
+function clearTranscript() {
+  if (micBusy.value || feedbackLoading.value) {
+    return;
+  }
+  stopSpeaking();
+  transcript.value = [];
+  draftText.value = "";
+  draftConfirmed.value = false;
+  turnComplete.value = false;
+  validationMessage.value = "";
+  feedback.value = "";
+  feedbackModel.value = "";
+  feedbackTranscript.value = "";
+  feedbackError.value = "";
+}
+
+async function getFeedback() {
+  if (feedbackLoading.value || micBusy.value) {
     return;
   }
 
+  const validation = validateTranscriptDraft(draftText.value);
+  if (!validation.ok) {
+    validationMessage.value = validation.reason;
+    feedbackError.value = validation.reason;
+    draftConfirmed.value = false;
+    return;
+  }
+  if (!draftConfirmed.value) {
+    feedbackError.value = "Confirm you have reviewed the transcript before requesting feedback.";
+    return;
+  }
+
+  const text = validation.normalized;
+  draftText.value = text;
   feedbackLoading.value = true;
   feedbackTranscript.value = text;
   feedback.value = "";
   feedbackModel.value = "";
   feedbackError.value = "";
+  validationMessage.value = "";
+  activePanel.value = "feedback";
   try {
     const result = await requestDemoFeedback(text);
     feedback.value = result.feedback;
@@ -207,7 +350,7 @@ function stopSpeaking() {
             Conversation
           </h1>
           <p class="mb-0 hidden text-xs text-slate-600 sm:block">
-            Speak, review the live transcript, and choose the next step.
+            Speak a turn, stop listening, review the transcript, then request feedback.
           </p>
         </div>
         <div class="shrink-0 rounded-lg border border-slate-200 bg-white px-3 py-2 text-right">
@@ -220,11 +363,18 @@ function stopSpeaking() {
         <TranscriptPanel
           :entries="transcript"
           :state="state"
+          :turn-phase="turnPhase"
+          :draft-text="draftText"
+          :draft-confirmed="draftConfirmed"
+          :validation-message="validationMessage"
           :feedback="feedback"
           :feedback-model="feedbackModel"
           :feedback-loading="feedbackLoading"
           :feedback-matches-transcript="feedbackMatchesTranscript"
           :assistant-speaking="assistantSpeaking"
+          @update:draft-text="draftText = $event"
+          @confirm-draft="confirmDraftReview"
+          @clear-transcript="clearTranscript"
           @speak="speakFeedback"
           @stop-speaking="stopSpeaking"
         />
@@ -232,6 +382,7 @@ function stopSpeaking() {
         <aside class="flex min-h-0 min-w-0 flex-col gap-3 overflow-hidden" aria-label="Conversation controls and tools">
           <VoicePanel
             :state="state"
+            :turn-phase="turnPhase"
             :error-message="errorMessage"
             :assistant-speaking="assistantSpeaking"
             :model-progress="modelDownloadProgress"
@@ -293,10 +444,13 @@ function stopSpeaking() {
             aria-labelledby="feedback-tab"
           >
           <QwenFeedbackPanel
-            :transcript="transcriptText"
+            :transcript="draftText"
             :loading="feedbackLoading"
             :error-message="feedbackError"
             :api-status="apiStatus"
+            :turn-phase="turnPhase"
+            :blocked-reason="feedbackBlockedReason"
+            :draft-confirmed="draftConfirmed"
             @request="getFeedback"
             @check-connection="refreshApiStatus"
           />
@@ -323,7 +477,7 @@ function stopSpeaking() {
       </div>
 
       <footer class="shrink-0 border-t border-slate-200 pt-2 text-[0.68rem] leading-4 text-slate-600">
-        Synthetic demo only · Audio stays on this device · Transcript text is sent to Qwen only after explicit confirmation and request · No actions or robot controls are connected.
+        Synthetic demo only · Audio stays on this device · Transcript text is sent to Qwen only after review, confirmation, and an explicit request · Recommendations are not actions · No robot controls are connected.
       </footer>
     </main>
   </div>

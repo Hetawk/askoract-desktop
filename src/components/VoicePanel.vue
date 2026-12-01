@@ -1,9 +1,11 @@
 <script setup lang="ts">
+import { TURN_PHASE_LABELS, type TurnPhase } from "../types/interaction";
 import type { VoiceSessionState } from "../types/voice";
 
 withDefaults(
   defineProps<{
     state: VoiceSessionState;
+    turnPhase?: TurnPhase;
     errorMessage: string;
     assistantSpeaking?: boolean;
     modelProgress?: number | null;
@@ -11,6 +13,7 @@ withDefaults(
     modelInstallFailed?: boolean;
   }>(),
   {
+    turnPhase: "ready",
     assistantSpeaking: false,
     modelProgress: null,
     modelInstalled: false,
@@ -25,6 +28,8 @@ defineEmits<{
 }>();
 
 const waveformBars = Array.from({ length: 36 }, (_, index) => index);
+
+const phaseOrder: TurnPhase[] = ["ready", "listening", "processing", "review", "feedback_ready"];
 </script>
 
 <template>
@@ -38,13 +43,39 @@ const waveformBars = Array.from({ length: 36 }, (_, index) => index);
           Voice interface
         </p>
         <h2 id="voice-title" class="text-base font-bold tracking-tight text-slate-900">
-          Push-to-talk
+          Push-to-talk turn
         </h2>
       </div>
       <span class="rounded-full border border-cyan-200 bg-cyan-50 px-2.5 py-1 text-[0.68rem] font-bold text-cyan-900">
         Whisper.cpp · local
       </span>
     </div>
+
+    <ol
+      class="mb-3 grid grid-cols-5 gap-1"
+      aria-label="Conversation turn phases"
+    >
+      <li
+        v-for="phase in phaseOrder"
+        :key="phase"
+        class="rounded-md border px-1 py-1.5 text-center text-[0.6rem] font-semibold leading-tight"
+        :class="
+          turnPhase === phase ||
+          (phase === 'feedback_ready' && turnPhase === 'awaiting_feedback') ||
+          (phase === 'processing' && turnPhase === 'awaiting_feedback')
+            ? 'border-cyan-800 bg-cyan-900 text-white'
+            : 'border-slate-200 bg-slate-50 text-slate-500'
+        "
+      >
+        {{
+          phase === "feedback_ready"
+            ? "Feedback"
+            : phase === "processing"
+              ? "Process"
+              : TURN_PHASE_LABELS[phase].replace(" transcript", "")
+        }}
+      </li>
+    </ol>
 
     <div
       class="voice-wave flex min-h-[3.75rem] items-center justify-center gap-1 overflow-hidden rounded-lg border border-cyan-100 bg-cyan-50/50 px-3"
@@ -109,18 +140,24 @@ const waveformBars = Array.from({ length: 36 }, (_, index) => index);
                   : state === "requesting"
                     ? "Requesting microphone access…"
                     : state === "listening"
-                      ? "Listening — select Stop when finished"
+                      ? "Listening — select Stop listening to end your turn"
                       : state === "transcribing"
-                        ? "Transcribing locally…"
+                        ? "Processing last audio · preparing review…"
                         : state === "error"
                           ? "Voice session unavailable"
-                          : modelInstalled
-                            ? "Speech model installed · microphone off"
-                          : "Microphone off"
+                          : turnPhase === "review"
+                            ? "Microphone off · review transcript before feedback"
+                            : turnPhase === "awaiting_feedback"
+                              ? "Microphone off · feedback in progress"
+                              : turnPhase === "feedback_ready"
+                                ? "Microphone off · feedback ready for this turn"
+                            : modelInstalled
+                              ? "Speech model installed · ready for a turn"
+                            : "Microphone off · ready"
         }}
       </p>
       <p class="m-0 text-xs text-slate-500">
-        Mic starts only on request · audio not saved or sent
+        Esc stops listening · audio not saved or sent
       </p>
     </div>
 
@@ -145,20 +182,21 @@ const waveformBars = Array.from({ length: 36 }, (_, index) => index);
       {{ state === "installing_model" ? "Installing model…" : "Checking…" }}
     </button>
     <button
-      v-else-if="state === 'idle' || state === 'error' || state === 'unavailable'"
+      v-else-if="state === 'listening' || state === 'requesting' || state === 'transcribing'"
+      class="mt-3 min-h-11 w-full rounded-lg border border-rose-300 bg-rose-50 px-4 py-2.5 text-sm font-bold text-rose-900 transition-colors hover:bg-rose-100 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-rose-700 disabled:cursor-wait disabled:opacity-70"
+      type="button"
+      :disabled="state === 'transcribing'"
+      @click="$emit('stop')"
+    >
+      {{ state === "transcribing" ? "Ending turn…" : "Stop listening · end turn" }}
+    </button>
+    <button
+      v-else
       class="mt-3 min-h-11 w-full rounded-lg bg-cyan-900 px-4 py-2.5 text-sm font-bold text-white transition-colors hover:bg-cyan-950 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-cyan-800"
       type="button"
       @click="$emit('start')"
     >
-      Start push-to-talk
-    </button>
-    <button
-      v-else
-      class="mt-3 min-h-11 w-full rounded-lg border border-rose-300 bg-rose-50 px-4 py-2.5 text-sm font-bold text-rose-900 transition-colors hover:bg-rose-100 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-rose-700"
-      type="button"
-      @click="$emit('stop')"
-    >
-      Stop microphone
+      Start listening
     </button>
   </section>
 </template>
