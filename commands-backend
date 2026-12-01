@@ -1,19 +1,5 @@
 #!/bin/sh
+# Thin Unix entry → shared Node backend launcher.
 set -eu
-
 cd "$(dirname "$0")"
-
-# Prefer the parent project venv (Unix or Windows layout), then python3 / py -3.
-if [ -x ../.venv/bin/python ]; then
-  exec ../.venv/bin/python scripts/run_backend.py "$@"
-fi
-if [ -x ../.venv/Scripts/python.exe ]; then
-  exec ../.venv/Scripts/python.exe scripts/run_backend.py "$@"
-fi
-if command -v python3 >/dev/null 2>&1; then
-  exec python3 scripts/run_backend.py "$@"
-fi
-if command -v py >/dev/null 2>&1; then
-  exec py -3 scripts/run_backend.py "$@"
-fi
-exec python scripts/run_backend.py "$@"
+exec node ./run/backend.mjs "$@"

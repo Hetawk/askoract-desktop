@@ -1,5 +1,5 @@
 @echo off
 setlocal
 cd /d "%~dp0"
-powershell.exe -NoProfile -ExecutionPolicy Bypass -File "%~dp0commands-build.ps1" %*
+node "%~dp0run\build.mjs" %*
 exit /b %ERRORLEVEL%

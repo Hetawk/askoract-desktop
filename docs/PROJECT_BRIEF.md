@@ -158,13 +158,13 @@ not imply the physical robot is moving.
 - The development launcher starts or reuses the loopback API and cleans only
   its development Rust build cache after exit (Tauri path). Release installers
   are retained until the user installs and closes the app, then cleaned on
-  confirmation. Windows uses extension-bearing launchers
-  (`commands.ps1` / `commands.cmd`, `commands-backend.ps1`) so PowerShell/cmd
-  do not hit the extensionless Unix `commands` bash script (which triggers an
-  “Open with” picker). Default Windows frontend is Vite at
-  `http://127.0.0.1:1420` for reliable UI+API testing when Tauri/libclang is
-  unavailable; `-Frontend tauri` / `npm run start:tauri` selects the native
-  window. Cross-platform: `npm run start` → `scripts/start-dev.mjs`.
+  confirmation. Launch is unified: root `./commands` / `.\commands` (and
+  `commands.cmd` / `commands.ps1` stubs) all call `node run/commands.mjs`.
+  On Windows, PATHEXT resolves `.\commands` to the `.cmd`/`.ps1` stub so the
+  extensionless Unix file does not open an “Open with” picker. Default Windows
+  frontend is Vite at `http://127.0.0.1:1420` when Tauri/libclang is
+  unavailable; `--tauri` / `npm run start:tauri` selects the native window.
+  Cross-platform: `npm run start` → `run/commands.mjs`.
 - Feedback can be spoken only after a separate user click using the system
   voice when supported; speech playback is not automatic and is not generated
   by Whisper.cpp.
