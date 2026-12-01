@@ -341,7 +341,7 @@ function clearStill() {
           {{ state === "requesting" ? "Starting…" : "Turn camera on" }}
         </button>
         <button
-          v-if="variant === 'panel' || lastStill"
+          v-if="variant === 'panel'"
           class="min-h-10 rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs font-bold text-slate-800 transition-colors hover:bg-slate-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-cyan-800 disabled:cursor-not-allowed disabled:opacity-50"
           type="button"
           :disabled="!captureEnabled"
