@@ -1,7 +1,8 @@
 # AskOrAct Desktop project brief
 
 **Status:** early development; wake-phrase conversation loop, auto camera,
-local Whisper transcription, and auto recommend-only feedback are in place
+local Whisper transcription, auto recommend-only feedback, and EN↔中文 i18n
+are in place
 
 **Last updated:** 2026-12-02
 
@@ -43,6 +44,9 @@ does not replace those requirements or claim that they are met.
   silence, validated transcript auto-requests recommend-only Qwen feedback.
   Fail closed on empty/noise. See
   [`ADR-0002`](./decisions/ADR-0002-recommendation-review-prototype.md).
+- **Language:** runtime EN / 中文 switcher (`vue-i18n`, persisted preference).
+  Wake phrase stays English by default; Chinese catalogs cover chrome, errors,
+  tabs, and the recommend-only footer.
 - **Brand asset:** use the project owner's intended robot mascot,
   [`logo_futuristic-robot-doctor-ui-assistant.png`](../src/assets/logo_futuristic-robot-doctor-ui-assistant.png).
   The parent AskOrAct remote copy is retained at its repository root; the

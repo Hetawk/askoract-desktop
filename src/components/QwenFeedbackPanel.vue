@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed } from "vue";
+import { useI18n } from "vue-i18n";
 import type { TurnPhase } from "../types/interaction";
 
 const props = withDefaults(
@@ -24,6 +25,8 @@ const emit = defineEmits<{
   checkConnection: [];
 }>();
 
+const { t } = useI18n();
+
 const canRetry = computed(
   () =>
     Boolean(props.transcript.trim()) &&
@@ -34,37 +37,35 @@ const canRetry = computed(
 
 const statusCopy = computed(() => {
   if (props.loading || props.turnPhase === "awaiting_feedback") {
-    return "Generating a recommend-only response…";
+    return t("feedback.generating");
   }
   if (props.blockedReason) {
     return props.blockedReason;
   }
   if (props.turnPhase === "feedback_ready") {
-    return "Response ready in the transcript.";
+    return t("feedback.ready");
   }
   if (props.turnPhase === "listening" || props.turnPhase === "processing") {
-    return "Finish the turn — a response starts automatically.";
+    return t("feedback.finishTurn");
   }
   if (props.apiStatus === "disconnected") {
-    return "Local API offline — start ./commands backend, then retry.";
+    return t("feedback.apiOffline");
   }
-  return props.autoMode
-    ? "After each completed turn, AskOrAct responds automatically."
-    : "Request a response when the turn is ready.";
+  return props.autoMode ? t("feedback.autoHint") : t("feedback.manualHint");
 });
 </script>
 
 <template>
   <section
-    class="rounded-xl border border-slate-200 bg-white p-4 shadow-sm"
+    class="rounded-xl border border-slate-200 bg-white p-3 shadow-sm sm:p-4"
     aria-labelledby="feedback-title"
   >
     <div class="mb-3">
       <p class="mb-1 text-[0.65rem] font-bold uppercase tracking-[0.12em] text-cyan-800">
-        Response
+        {{ t("feedback.eyebrow") }}
       </p>
       <h2 id="feedback-title" class="text-base font-bold tracking-tight text-slate-900">
-        AskOrAct feedback
+        {{ t("feedback.title") }}
       </h2>
     </div>
 
@@ -84,26 +85,26 @@ const statusCopy = computed(() => {
         <span class="text-xs font-semibold">
           {{
             apiStatus === "connected"
-              ? "Local API connected"
+              ? t("api.connected")
               : apiStatus === "checking"
-                ? "Checking local API…"
-                : "Local API not connected"
+                ? t("api.checking")
+                : t("api.disconnectedLong")
           }}
         </span>
         <button
           class="min-h-9 rounded-md border border-current px-3 py-1 text-xs font-bold focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-cyan-800 disabled:cursor-wait disabled:opacity-60"
           type="button"
-          :aria-label="apiStatus === 'checking' ? 'Checking local feedback API connection' : 'Retry local feedback API connection'"
+          :aria-label="apiStatus === 'checking' ? t('api.checkingAria') : t('api.checkAria')"
           :disabled="apiStatus === 'checking'"
           @click="emit('checkConnection')"
         >
-          {{ apiStatus === "checking" ? "Checking…" : "Check connection" }}
+          {{ apiStatus === "checking" ? t("api.checkingShort") : t("api.checkConnection") }}
         </button>
       </div>
       <p v-if="apiStatus === 'disconnected'" class="mb-0 mt-2 text-xs leading-5">
-        From the
+        {{ t("api.backendHintPrefix") }}
         <code class="rounded bg-white/70 px-1 py-0.5">desktop</code>
-        folder run
+        {{ t("api.backendHintMid") }}
         <code class="rounded bg-white/70 px-1 py-0.5">./commands backend</code>.
       </p>
     </div>
@@ -123,7 +124,7 @@ const statusCopy = computed(() => {
       :disabled="!canRetry"
       @click="emit('request')"
     >
-      {{ loading ? "Responding…" : "Retry response" }}
+      {{ loading ? t("feedback.responding") : t("feedback.retry") }}
     </button>
 
     <p v-if="errorMessage" class="mb-0 mt-3 rounded-md bg-rose-50 px-3 py-2 text-xs text-rose-800" role="alert">

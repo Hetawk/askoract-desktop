@@ -1,12 +1,12 @@
 // @vitest-environment jsdom
 
-import { mount } from "@vue/test-utils";
 import { describe, expect, it } from "vitest";
+import { mountWithI18n } from "../i18n/testUtils";
 import UpdateNotice from "./UpdateNotice.vue";
 
 describe("desktop update notice", () => {
   it("offers a user-controlled update install and defer action", async () => {
-    const wrapper = mount(UpdateNotice, {
+    const wrapper = mountWithI18n(UpdateNotice, {
       props: {
         status: "available",
         version: "0.1.1",
@@ -23,7 +23,7 @@ describe("desktop update notice", () => {
   });
 
   it("surfaces update errors with an explicit retry action", async () => {
-    const wrapper = mount(UpdateNotice, {
+    const wrapper = mountWithI18n(UpdateNotice, {
       props: {
         status: "error",
         version: "",
@@ -38,7 +38,7 @@ describe("desktop update notice", () => {
   });
 
   it("reports download progress and prevents duplicate installs", () => {
-    const wrapper = mount(UpdateNotice, {
+    const wrapper = mountWithI18n(UpdateNotice, {
       props: {
         status: "downloading",
         version: "0.1.1",

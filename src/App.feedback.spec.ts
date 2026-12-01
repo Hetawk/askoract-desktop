@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 
-import { flushPromises, mount } from "@vue/test-utils";
+import { flushPromises } from "@vue/test-utils";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { VoiceUpdate } from "./types/voice";
 
@@ -38,6 +38,7 @@ vi.mock("./services/wakePhrase", async () => {
 });
 
 import App from "./App.vue";
+import { mountWithI18n } from "./i18n/testUtils";
 
 describe("auto feedback request lifecycle", () => {
   let sendVoiceUpdate: ((update: VoiceUpdate) => void) | undefined;
@@ -58,14 +59,14 @@ describe("auto feedback request lifecycle", () => {
   });
 
   async function completeTurnWithTranscript(
-    wrapper: ReturnType<typeof mount>,
+    wrapper: ReturnType<typeof mountWithI18n>,
     text: string,
   ) {
     sendVoiceUpdate?.({ state: "listening", text });
     await flushPromises();
     await wrapper
       .findAll("button")
-      .find((button) => button.text().includes("End turn"))!
+      .find((button: { text: () => string }) => button.text().includes("End turn"))!
       .trigger("click");
     await flushPromises();
     sendVoiceUpdate?.({ state: "idle" });
@@ -78,7 +79,7 @@ describe("auto feedback request lifecycle", () => {
       model: "qwen-demo",
     });
 
-    const wrapper = mount(App);
+    const wrapper = mountWithI18n(App);
     await flushPromises();
     expect(mocks.subscribeToVoiceUpdates).toHaveBeenCalledTimes(1);
     expect(wrapper.find('input[type="checkbox"]').exists()).toBe(false);
@@ -104,7 +105,7 @@ describe("auto feedback request lifecycle", () => {
       }),
     );
 
-    const wrapper = mount(App);
+    const wrapper = mountWithI18n(App);
     await flushPromises();
 
     await completeTurnWithTranscript(wrapper, "First clear sentence for feedback request.");
@@ -127,7 +128,7 @@ describe("auto feedback request lifecycle", () => {
   });
 
   it("blocks feedback while listening and unlocks after End turn", async () => {
-    const wrapper = mount(App);
+    const wrapper = mountWithI18n(App);
     await flushPromises();
 
     sendVoiceUpdate?.({
@@ -153,7 +154,7 @@ describe("auto feedback request lifecycle", () => {
   });
 
   it("rejects too-short draft text with a clear validation message on retry", async () => {
-    const wrapper = mount(App);
+    const wrapper = mountWithI18n(App);
     await flushPromises();
 
     await wrapper.get("#transcript-draft").setValue("too short");
@@ -169,7 +170,7 @@ describe("auto feedback request lifecycle", () => {
       .mockResolvedValueOnce(false)
       .mockResolvedValueOnce(true);
 
-    const wrapper = mount(App);
+    const wrapper = mountWithI18n(App);
     await flushPromises();
     expect(wrapper.text()).toContain("Local API not connected");
 
@@ -184,7 +185,7 @@ describe("auto feedback request lifecycle", () => {
 
   it("keeps the draft when Talk fails to start Whisper", async () => {
     mocks.startVoiceCapture.mockRejectedValue(new Error("no mic"));
-    const wrapper = mount(App);
+    const wrapper = mountWithI18n(App);
     await flushPromises();
 
     await wrapper

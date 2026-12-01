@@ -92,6 +92,8 @@ validation, no silent vision upload, audio not persisted) remain.
   continuous wake listening while idle. On match, desktop Whisper capture
   starts. An accessible **Talk** control remains as fallback. Esc / **End
   turn** (and silence after the last transcript chunk) ends the turn.
+  Chinese UI chrome localizes status copy around the English wake phrase;
+  no separate Chinese wake variants are shipped.
 - **Browser vs Tauri:** Wake spotting uses Web Speech (Chromium/Edge/Safari
   commonly; Firefox often unsupported; Tauri depends on WebView2/WKWebView).
   Local utterance transcription still uses Whisper.cpp in the Tauri app only.

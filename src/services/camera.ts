@@ -1,3 +1,4 @@
+import type { CameraErrorCode } from "../i18n";
 import type {
   CameraQualityCue,
   CameraQualityLevel,
@@ -7,7 +8,13 @@ import type {
 
 export type CameraStartResult =
   | { ok: true; stream: MediaStream }
-  | { ok: false; state: Extract<CameraSessionState, "denied" | "unavailable" | "error">; message: string };
+  | {
+      ok: false;
+      state: Extract<CameraSessionState, "denied" | "unavailable" | "error">;
+      errorCode: CameraErrorCode;
+      /** English fallback for logs/tests; UI prefers `errorCode` + i18n. */
+      message: string;
+    };
 
 export function isCameraApiAvailable(): boolean {
   return (
@@ -19,6 +26,7 @@ export function isCameraApiAvailable(): boolean {
 
 export function describeCameraError(error: unknown): {
   state: Extract<CameraSessionState, "denied" | "unavailable" | "error">;
+  errorCode: CameraErrorCode;
   message: string;
 } {
   const name =
@@ -31,6 +39,7 @@ export function describeCameraError(error: unknown): {
     case "PermissionDeniedError":
       return {
         state: "denied",
+        errorCode: "denied",
         message:
           "Camera permission was denied. Allow AskOrAct Desktop in System Settings, then turn the camera back on.",
       };
@@ -38,27 +47,32 @@ export function describeCameraError(error: unknown): {
     case "DevicesNotFoundError":
       return {
         state: "unavailable",
+        errorCode: "notFound",
         message: "No camera was found on this workstation.",
       };
     case "NotReadableError":
     case "TrackStartError":
       return {
         state: "error",
+        errorCode: "inUse",
         message: "The camera could not be opened. Another application may be using it.",
       };
     case "OverconstrainedError":
       return {
         state: "error",
+        errorCode: "overconstrained",
         message: "No camera matched the requested preview settings.",
       };
     case "SecurityError":
       return {
         state: "denied",
+        errorCode: "security",
         message: "Camera access is blocked in this runtime. Use the desktop app or localhost preview.",
       };
     default:
       return {
         state: "error",
+        errorCode: "generic",
         message: "Camera preview failed. Check device connection and permissions.",
       };
   }
@@ -115,6 +129,7 @@ export async function startCameraStream(): Promise<CameraStartResult> {
     return {
       ok: false,
       state: "unavailable",
+      errorCode: "unavailable",
       message:
         "Camera preview is unavailable in this runtime. Use AskOrAct Desktop or a localhost browser preview.",
     };
@@ -132,7 +147,12 @@ export async function startCameraStream(): Promise<CameraStartResult> {
     return { ok: true, stream };
   } catch (error) {
     const described = describeCameraError(error);
-    return { ok: false, state: described.state, message: described.message };
+    return {
+      ok: false,
+      state: described.state,
+      errorCode: described.errorCode,
+      message: described.message,
+    };
   }
 }
 

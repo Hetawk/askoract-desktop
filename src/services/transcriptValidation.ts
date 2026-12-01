@@ -1,6 +1,8 @@
+export type TranscriptValidationCode = "empty" | "noise" | "too_short";
+
 export type TranscriptValidationResult =
   | { ok: true; normalized: string }
-  | { ok: false; reason: string };
+  | { ok: false; code: TranscriptValidationCode };
 
 /** Minimum length for a feedback-worthy demo utterance. */
 export const MIN_TRANSCRIPT_CHARS = 12;
@@ -24,31 +26,21 @@ function wordCount(text: string): number {
 
 /**
  * Validate transcript text before requesting demo feedback.
- * Fail-closed: empty, too short, or noise-like input is rejected with a clear reason.
+ * Fail-closed: empty, too short, or noise-like input is rejected with a stable code.
  */
 export function validateTranscriptDraft(raw: string): TranscriptValidationResult {
   const normalized = raw.replace(/\s+/g, " ").trim();
 
   if (!normalized) {
-    return {
-      ok: false,
-      reason: "Speak a short turn before AskOrAct can respond.",
-    };
+    return { ok: false, code: "empty" };
   }
 
   if (NOISE_PATTERNS.some((pattern) => pattern.test(normalized))) {
-    return {
-      ok: false,
-      reason:
-        "That transcript looks like noise or a false recognition. Edit it or speak a clearer turn.",
-    };
+    return { ok: false, code: "noise" };
   }
 
   if (normalized.length < MIN_TRANSCRIPT_CHARS || wordCount(normalized) < MIN_TRANSCRIPT_WORDS) {
-    return {
-      ok: false,
-      reason: `Need at least ${MIN_TRANSCRIPT_WORDS} words (~${MIN_TRANSCRIPT_CHARS} characters) of clear speech before a response.`,
-    };
+    return { ok: false, code: "too_short" };
   }
 
   return { ok: true, normalized };

@@ -6,11 +6,28 @@ AskOrAct's Python API remains the source of agent policy and runtime behavior;
 Go is deferred until a separate service responsibility is established.
 
 The primary screen is a fixed-height conversation workspace: the live transcript
-fills the left side, while push-to-talk, an explicit Start/Stop camera preview,
-and the Feedback, Review, and Workflow tools stay together on the right. The
-page itself does not scroll; long conversation and tool content scroll inside
-their panels. Use synthetic, non-sensitive demo text only. This prototype is
-not clinical decision support and does not control a robot.
+fills the left side, while wake/Talk controls, a compact circular camera, and
+the Response / Review / Workflow tools stay together on the right. The page
+itself does not scroll; long conversation and tool content scroll inside their
+panels. Use synthetic, non-sensitive demo text only. This prototype is not
+clinical decision support and does not control a robot.
+
+## Language (English ↔ Chinese)
+
+In-app UI is bilingual via `vue-i18n` (`en` + `zh-CN`). Use the **EN / 中文**
+control in the header to switch at runtime (dev and packaged installs). The
+choice is stored in `localStorage` under `askoract.desktop.locale` and also
+updates `document.title` / the Tauri window title when available.
+
+**Wake phrase:** the spoken default remains English **`Hey AskOrAct`**
+(override with `VITE_WAKE_PHRASE`). Chinese UI chrome wraps that phrase (e.g.
+`请说 Hey AskOrAct`). No separate Chinese wake variants are shipped in this
+repo; keep English wake recognition stable across locales.
+
+**Installer / Tauri metadata:** `productName` and the NSIS/DMG installer copy
+stay English brand strings (`AskOrAct Desktop`). Full OS-installer locale
+bundles are limited in Tauri; post-install in-app switching is the supported
+bilingual path. Message catalogs live under `src/i18n/locales/`.
 
 ## Development
 
@@ -38,6 +55,10 @@ subcommands.
 | API only | `./commands backend` |
 | Release installer | `./commands build` |
 | Frontend check | `./commands check` |
+| Vitest unit tests | `npm run test` |
+| Playwright e2e | `npm run test:e2e` |
+| Playwright headed | `npm run test:e2e:headed` |
+| Typecheck + Vitest + build + e2e | `npm run check:all` |
 | Help | `./commands --help` |
 
 Also: `npm run start` → `node run/commands.mjs`. Optional npm aliases:
@@ -57,6 +78,19 @@ The launcher reuses a healthy local feedback API or starts it via
 process exits, it stops only a backend it started. The Tauri path also removes
 the development-only Rust build cache; it does not remove release installers.
 Do not start a second Vite server on port 1420 at the same time.
+
+### Frontend checks and Playwright
+
+```sh
+npm run check          # typecheck + vitest + vite build
+npm run test:e2e       # Playwright against http://127.0.0.1:1420
+npm run test:e2e:headed
+```
+
+Playwright starts Vite via `webServer` in `playwright.config.ts` (or reuses an
+already-running `./commands` / `npm run dev` on port 1420). E2E covers language
+toggle, layout smoke at 1280×800 and a narrower viewport, stable wake-status
+chrome, and critical controls. Mic / Qwen are not required.
 
 To run only the frontend in a browser (no API launcher):
 

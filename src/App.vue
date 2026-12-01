@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { isTauri } from "@tauri-apps/api/core";
 import { computed, onMounted, onUnmounted, ref, watch } from "vue";
+import { useI18n } from "vue-i18n";
 import type { DownloadEvent, Update } from "@tauri-apps/plugin-updater";
 import CameraPanel from "./components/CameraPanel.vue";
 import ReviewPanels from "./components/ReviewPanels.vue";
@@ -11,6 +12,7 @@ import UpdateNotice from "./components/UpdateNotice.vue";
 import VoicePanel from "./components/VoicePanel.vue";
 import WorkflowSidebar from "./components/WorkflowSidebar.vue";
 import { resolveWakePhrase } from "./config/wake";
+import { agentStatusLabel, validationReasonMessage } from "./i18n";
 import {
   hasLocalWhisperModel,
   installLocalWhisperModel,
@@ -33,6 +35,7 @@ import type { TranscriptEntry, VoiceSessionState, VoiceUpdate } from "./types/vo
 /** End the turn after this much silence following the last transcript chunk. */
 const SILENCE_END_MS = 2_800;
 
+const { t, locale } = useI18n();
 const wakePhrase = resolveWakePhrase();
 const wakeSupported = isWakeSpeechAvailable();
 
@@ -127,33 +130,57 @@ const turnPhase = computed<TurnPhase>(() => {
 });
 
 /** Stable chrome status — never mirrors Web Speech restart flaps. */
-const agentUi = computed(() =>
+const agentStatus = computed(() =>
   resolveAgentUiStatus({
     voiceState: state.value,
     feedbackLoading: feedbackLoading.value,
     assistantSpeaking: assistantSpeaking.value,
-    wakePhrase: wakePhrase,
   }),
+);
+
+const agentStatusLabelText = computed(() =>
+  agentStatusLabel(t, agentStatus.value, wakePhrase),
 );
 
 const feedbackBlockedReason = computed(() => {
   if (micBusy.value) {
-    return "Finish speaking and end the turn before a response can start.";
+    return t("feedback.blockedSpeaking");
   }
   if (feedbackLoading.value) {
-    return "A response is already in progress.";
+    return t("feedback.blockedInProgress");
   }
   if (assistantSpeaking.value) {
-    return "Wait until speaking finishes, or stop speaking first.";
+    return t("feedback.blockedWaitSpeak");
   }
   if (!draftText.value.trim()) {
-    return "Speak a turn (or type a short draft) before a response can start.";
+    return t("feedback.blockedEmpty");
   }
   const validation = validateTranscriptDraft(draftText.value);
   if (!validation.ok) {
-    return validation.reason;
+    return validationReasonMessage(t, validation.code);
   }
   return "";
+});
+
+async function applyWindowTitle() {
+  const title = t("app.windowTitle");
+  if (typeof document !== "undefined") {
+    document.title = title;
+    document.documentElement.lang = locale.value === "zh-CN" ? "zh-CN" : "en";
+  }
+  if (!isTauri()) {
+    return;
+  }
+  try {
+    const { getCurrentWindow } = await import("@tauri-apps/api/window");
+    await getCurrentWindow().setTitle(title);
+  } catch {
+    // Browser preview / missing window API — document.title is enough.
+  }
+}
+
+watch(locale, () => {
+  void applyWindowTitle();
 });
 
 watch(draftText, () => {
@@ -237,12 +264,12 @@ function handleVoiceUpdate(update: VoiceUpdate) {
     clearSilenceTimer();
     errorMessage.value =
       update.errorCode === "microphone_permission_denied"
-        ? "Microphone permission was denied. Allow AskOrAct Desktop in System Settings."
+        ? t("errors.micDenied")
         : update.errorCode === "model_missing"
-          ? "The verified local Whisper model is not installed."
+          ? t("errors.modelMissing")
           : update.errorCode === "transcription_overloaded"
-            ? "Listening stopped because audio queued faster than local transcription could process."
-            : "Voice capture stopped. Check microphone permission and local model setup.";
+            ? t("errors.transcriptionOverloaded")
+            : t("errors.voiceStopped");
     armWakeIfReady();
   }
 }
@@ -321,7 +348,7 @@ async function checkForAppUpdate() {
     updateErrorMessage.value = "";
     updateStatus.value = "available";
   } catch {
-    updateErrorMessage.value = "Check your internet connection, then retry the update check.";
+    updateErrorMessage.value = t("errors.updateCheckFailed");
     updateStatus.value = "error";
   } finally {
     checkingForUpdate = false;
@@ -355,7 +382,7 @@ async function installAvailableUpdate() {
   try {
     await installDesktopUpdate(availableUpdate, onProgress);
   } catch {
-    updateErrorMessage.value = "The update could not be installed. Retry the install or check again later.";
+    updateErrorMessage.value = t("errors.updateInstallFailed");
     updateStatus.value = "error";
   }
 }
@@ -367,7 +394,7 @@ async function dismissAvailableUpdate() {
       await availableUpdate.close();
       availableUpdate = null;
     } catch {
-      updateErrorMessage.value = "The update notice could not be dismissed. Please restart the app.";
+      updateErrorMessage.value = t("errors.updateDismissFailed");
       updateStatus.value = "error";
       return;
     }
@@ -386,6 +413,7 @@ function retryUpdate() {
 
 onMounted(async () => {
   window.addEventListener("keydown", onKeydown);
+  void applyWindowTitle();
   void refreshApiStatus();
   if (isTauri()) {
     void checkForAppUpdate();
@@ -405,7 +433,7 @@ onMounted(async () => {
     }
   } catch {
     state.value = "error";
-    errorMessage.value = "Could not connect to the local voice service.";
+    errorMessage.value = t("errors.voiceService");
   }
   armWakeIfReady();
 });
@@ -446,8 +474,8 @@ async function startListening(opts: { fromWake?: boolean } = {}) {
     state.value = "error";
     turnComplete.value = previousTurnComplete;
     errorMessage.value = opts.fromWake
-      ? "Wake phrase heard, but local Whisper capture needs the desktop app with the speech model installed. You can type a draft and retry the response."
-      : "Local voice is available in the desktop app after the Whisper model is installed and microphone access is allowed.";
+      ? t("errors.wakeNeedsWhisper")
+      : t("errors.voiceNeedsDesktop");
     armWakeIfReady();
   }
 }
@@ -467,8 +495,7 @@ async function installModel() {
   } catch {
     state.value = "error";
     modelInstallFailed.value = true;
-    errorMessage.value =
-      "The local model could not be installed. Check your network connection and available disk space.";
+    errorMessage.value = t("errors.modelInstallFailed");
   }
 }
 
@@ -483,7 +510,7 @@ async function stopListening() {
     turnComplete.value = false;
     autoFeedbackPending = false;
     state.value = "error";
-    errorMessage.value = "The local voice session could not be stopped cleanly.";
+    errorMessage.value = t("errors.stopFailed");
     armWakeIfReady();
   }
 }
@@ -512,8 +539,9 @@ async function requestFeedback(opts: { auto?: boolean } = {}) {
 
   const validation = validateTranscriptDraft(draftText.value);
   if (!validation.ok) {
-    validationMessage.value = validation.reason;
-    feedbackError.value = validation.reason;
+    const reason = validationReasonMessage(t, validation.code);
+    validationMessage.value = reason;
+    feedbackError.value = reason;
     if (!opts.auto) {
       activePanel.value = "feedback";
     }
@@ -544,7 +572,7 @@ async function requestFeedback(opts: { auto?: boolean } = {}) {
       return;
     }
     feedbackError.value =
-      error instanceof Error ? error.message : "AskOrAct feedback could not be generated.";
+      error instanceof Error ? error.message : t("errors.feedbackFailed");
     void refreshApiStatus();
   } finally {
     if (requestId === feedbackRequestId) {
@@ -558,7 +586,7 @@ function speakFeedback(text: string) {
   if ("speechSynthesis" in window && typeof SpeechSynthesisUtterance !== "undefined") {
     window.speechSynthesis.cancel();
     const utterance = new SpeechSynthesisUtterance(text);
-    utterance.lang = navigator.language || "en-US";
+    utterance.lang = locale.value === "zh-CN" ? "zh-CN" : "en-US";
     utterance.onstart = () => {
       assistantSpeaking.value = true;
       disarmWake();
@@ -569,13 +597,13 @@ function speakFeedback(text: string) {
     };
     utterance.onerror = () => {
       assistantSpeaking.value = false;
-      feedbackError.value = "The system voice could not play this feedback.";
+      feedbackError.value = t("errors.speakFailed");
       armWakeIfReady();
     };
     window.speechSynthesis.speak(utterance);
     return;
   }
-  feedbackError.value = "System voice playback is unavailable in this app runtime.";
+  feedbackError.value = t("errors.speakUnavailable");
 }
 
 function stopSpeaking() {
@@ -590,7 +618,7 @@ function stopSpeaking() {
   <div class="flex h-dvh min-h-0 flex-col overflow-hidden bg-slate-50 text-slate-900">
     <TopBar :api-status="apiStatus" />
 
-    <main class="mx-auto flex min-h-0 w-full max-w-[92rem] flex-1 flex-col gap-3 overflow-hidden px-4 py-3 sm:px-6 lg:px-8">
+    <main class="mx-auto flex min-h-0 w-full max-w-[92rem] flex-1 flex-col gap-2 overflow-hidden px-3 py-2 sm:gap-3 sm:px-6 sm:py-3 lg:px-8">
       <UpdateNotice
         v-if="updateStatus !== 'hidden'"
         :status="updateStatus"
@@ -602,12 +630,12 @@ function stopSpeaking() {
         @install="installAvailableUpdate"
       />
 
-      <div class="grid min-h-0 flex-1 gap-3 md:grid-cols-[minmax(0,1.9fr)_minmax(16rem,0.7fr)]">
+      <div class="grid min-h-0 flex-1 gap-3 lg:grid-cols-[minmax(0,1.95fr)_minmax(15rem,0.65fr)]">
         <TranscriptPanel
           :entries="transcript"
           :state="state"
-          :agent-status="agentUi.status"
-          :agent-status-label="agentUi.label"
+          :agent-status="agentStatus"
+          :agent-status-label="agentStatusLabelText"
           :draft-text="draftText"
           :validation-message="validationMessage"
           :feedback="feedback"
@@ -631,12 +659,12 @@ function stopSpeaking() {
           </template>
         </TranscriptPanel>
 
-        <aside class="flex min-h-0 min-w-0 flex-col gap-3 overflow-hidden" aria-label="Conversation controls and tools">
+        <aside class="flex min-h-0 min-w-0 flex-col gap-3 overflow-hidden" :aria-label="t('app.controlsAria')">
           <div class="shrink-0">
             <VoicePanel
               :state="state"
-              :agent-status="agentUi.status"
-              :agent-status-label="agentUi.label"
+              :agent-status="agentStatus"
+              :agent-status-label="agentStatusLabelText"
               :error-message="errorMessage || wakeError"
               :assistant-speaking="assistantSpeaking"
               :model-progress="modelDownloadProgress"
@@ -654,7 +682,7 @@ function stopSpeaking() {
           <nav
             class="flex shrink-0 gap-1 rounded-xl border border-slate-200 bg-white p-1"
             role="tablist"
-            aria-label="Conversation tools"
+            :aria-label="t('app.toolsAria')"
           >
             <button
               id="feedback-tab"
@@ -666,7 +694,7 @@ function stopSpeaking() {
               aria-controls="feedback-panel"
               @click="activePanel = 'feedback'"
             >
-              Response
+              {{ t("app.tabFeedback") }}
             </button>
             <button
               id="review-tab"
@@ -678,7 +706,7 @@ function stopSpeaking() {
               aria-controls="review-panel"
               @click="activePanel = 'review'"
             >
-              Review
+              {{ t("app.tabReview") }}
             </button>
             <button
               id="workflow-tab"
@@ -690,7 +718,7 @@ function stopSpeaking() {
               aria-controls="workflow-panel"
               @click="activePanel = 'workflow'"
             >
-              Workflow
+              {{ t("app.tabWorkflow") }}
             </button>
           </nav>
 
@@ -733,8 +761,11 @@ function stopSpeaking() {
         </aside>
       </div>
 
-      <footer class="shrink-0 border-t border-slate-200 pt-2 text-[0.7rem] leading-4 text-slate-600">
-        Research / recommend-only · AskOrAct does not diagnose, prescribe, write charts, or actuate robots · Audio and camera frames stay on this device unless you request a response.
+      <footer
+        class="shrink-0 border-t border-slate-200 pt-2 text-[0.7rem] leading-4 text-slate-600"
+        data-testid="recommend-only-footer"
+      >
+        {{ t("app.footer") }}
       </footer>
     </main>
   </div>

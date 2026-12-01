@@ -15,31 +15,22 @@ export type AgentUiStatusInput = {
   voiceState: VoiceSessionState;
   feedbackLoading: boolean;
   assistantSpeaking: boolean;
-  wakePhrase: string;
-};
-
-export type ResolvedAgentUiStatus = {
-  status: AgentUiStatus;
-  /** Short badge / status-line copy. */
-  label: string;
 };
 
 /**
  * Map low-level session flags to a single clinician-facing status.
- * Ready always shows the wake prompt — never “listening for wake” vs “paused”.
+ * Ready always means the wake prompt — never “listening for wake” vs “paused”.
+ * Localized labels are resolved in the UI via i18n (`agentStatusLabel`).
  */
-export function resolveAgentUiStatus(input: AgentUiStatusInput): ResolvedAgentUiStatus {
-  const { voiceState, feedbackLoading, assistantSpeaking, wakePhrase } = input;
+export function resolveAgentUiStatus(input: AgentUiStatusInput): AgentUiStatus {
+  const { voiceState, feedbackLoading, assistantSpeaking } = input;
 
-  if (
-    voiceState === "error" ||
-    voiceState === "unavailable"
-  ) {
-    return { status: "unavailable", label: "Unavailable" };
+  if (voiceState === "error" || voiceState === "unavailable") {
+    return "unavailable";
   }
 
   if (assistantSpeaking) {
-    return { status: "responding", label: "Responding…" };
+    return "responding";
   }
 
   if (
@@ -49,13 +40,12 @@ export function resolveAgentUiStatus(input: AgentUiStatusInput): ResolvedAgentUi
     voiceState === "checking_model" ||
     voiceState === "installing_model"
   ) {
-    return { status: "thinking", label: "Thinking…" };
+    return "thinking";
   }
 
   if (voiceState === "listening") {
-    return { status: "listening", label: "Listening…" };
+    return "listening";
   }
 
-  const phrase = wakePhrase.trim() || "Hey AskOrAct";
-  return { status: "ready", label: `Say ${phrase}` };
+  return "ready";
 }

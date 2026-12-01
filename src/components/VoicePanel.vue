@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { useI18n } from "vue-i18n";
 import type { AgentUiStatus } from "../types/agentStatus";
 import type { VoiceSessionState } from "../types/voice";
 
@@ -33,6 +34,7 @@ defineEmits<{
   stop: [];
 }>();
 
+const { t } = useI18n();
 const waveformBars = Array.from({ length: 20 }, (_, index) => index);
 </script>
 
@@ -43,7 +45,7 @@ const waveformBars = Array.from({ length: 20 }, (_, index) => index);
   >
     <div class="mb-2 flex items-center justify-between gap-2">
       <h2 id="voice-title" class="m-0 text-sm font-bold tracking-tight text-slate-900">
-        Voice
+        {{ t("voice.title") }}
       </h2>
       <span
         class="rounded-md border px-2 py-0.5 text-[0.68rem] font-semibold"
@@ -91,13 +93,13 @@ const waveformBars = Array.from({ length: 20 }, (_, index) => index);
       aria-atomic="true"
     >
       <div class="mb-1 flex items-center justify-between gap-2 text-xs">
-        <span class="font-semibold text-slate-700">Downloading Whisper model</span>
+        <span class="font-semibold text-slate-700">{{ t("voice.downloadingModel") }}</span>
         <strong class="tabular-nums text-cyan-900">{{ modelProgress ?? 0 }}%</strong>
       </div>
       <div
         class="h-2 overflow-hidden rounded-full bg-slate-200"
         role="progressbar"
-        aria-label="Whisper model download progress"
+        :aria-label="t('voice.downloadProgressAria')"
         aria-valuemin="0"
         aria-valuemax="100"
         :aria-valuenow="modelProgress ?? 0"
@@ -119,14 +121,14 @@ const waveformBars = Array.from({ length: 20 }, (_, index) => index);
       role="status"
       aria-live="polite"
     >
-      <p class="mb-0.5 text-xs font-bold text-amber-950">Voice unavailable</p>
+      <p class="mb-0.5 text-xs font-bold text-amber-950">{{ t("voice.unavailableTitle") }}</p>
       <p class="mb-0 text-[0.7rem] leading-4 text-amber-900">
         {{
           state === "model_missing"
-            ? "Download the local Whisper model for desktop capture. Wake phrase still works where Web Speech is available."
+            ? t("voice.modelMissing")
             : state === "unavailable"
-              ? "Local Whisper capture needs the Tauri desktop app. Use wake phrase or Talk where Web Speech is available."
-              : "Fix the issue below, then try again. Your draft is kept if capture did not start."
+              ? t("voice.whisperNeedsTauri")
+              : t("voice.fixAndRetry")
         }}
       </p>
     </div>
@@ -137,7 +139,7 @@ const waveformBars = Array.from({ length: 20 }, (_, index) => index);
       type="button"
       @click="$emit('install')"
     >
-      {{ modelInstallFailed ? "Retry model download" : "Download speech model (~74 MiB)" }}
+      {{ modelInstallFailed ? t("voice.retryDownload") : t("voice.downloadModel") }}
     </button>
     <button
       v-else-if="state === 'installing_model' || state === 'checking_model'"
@@ -145,33 +147,35 @@ const waveformBars = Array.from({ length: 20 }, (_, index) => index);
       type="button"
       disabled
     >
-      {{ state === "installing_model" ? "Installing model…" : "Checking…" }}
+      {{ state === "installing_model" ? t("voice.installing") : t("voice.checking") }}
     </button>
     <button
       v-else-if="state === 'listening' || state === 'requesting' || state === 'transcribing'"
       class="min-h-10 w-full rounded-lg border border-rose-300 bg-rose-50 px-3 py-2 text-sm font-bold text-rose-900 transition-colors hover:bg-rose-100 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-rose-700 disabled:cursor-wait disabled:opacity-70"
       type="button"
       :disabled="state === 'transcribing'"
+      data-testid="end-turn"
       @click="$emit('stop')"
     >
-      {{ state === "transcribing" ? "Ending turn…" : "End turn" }}
+      {{ state === "transcribing" ? t("voice.endingTurn") : t("voice.endTurn") }}
     </button>
     <button
       v-else
       class="min-h-10 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm font-bold text-slate-800 transition-colors hover:bg-slate-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-cyan-800 disabled:cursor-not-allowed disabled:bg-slate-200 disabled:text-slate-500"
       type="button"
       :disabled="inputLocked"
+      data-testid="talk"
       @click="$emit('start')"
     >
-      Talk
+      {{ t("voice.talk") }}
     </button>
     <p class="mb-0 mt-1.5 text-[0.65rem] leading-4 text-slate-500">
       {{
         wakeSupported
-          ? `Prefer “${wakePhrase}”. Talk is the accessible fallback.`
-          : "Wake speech unavailable here — use Talk."
+          ? t("voice.wakePrefer", { phrase: wakePhrase })
+          : t("voice.wakeUnavailable")
       }}
-      Esc ends turn.
+      {{ " " }}{{ t("voice.escEnds") }}
     </p>
   </section>
 </template>

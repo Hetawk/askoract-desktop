@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, nextTick, ref, watch } from "vue";
+import { useI18n } from "vue-i18n";
 import type { AgentUiStatus } from "../types/agentStatus";
 import type { TranscriptEntry, VoiceSessionState } from "../types/voice";
 
@@ -21,7 +22,7 @@ const props = withDefaults(
   }>(),
   {
     agentStatus: "ready",
-    agentStatusLabel: "Say Hey AskOrAct",
+    agentStatusLabel: "",
     draftText: "",
     validationMessage: "",
     feedback: "",
@@ -34,6 +35,7 @@ const props = withDefaults(
   },
 );
 
+const { t } = useI18n();
 const transcriptLog = ref<HTMLDivElement | null>(null);
 
 watch(
@@ -92,16 +94,16 @@ const statusTone = computed(() => {
   >
     <div class="mb-2 flex shrink-0 items-center justify-between gap-2">
       <h2 id="transcript-title" class="m-0 text-base font-bold tracking-tight text-slate-900 sm:text-lg">
-        Live transcript
+        {{ t("transcript.title") }}
       </h2>
       <span
-        class="max-w-[14rem] truncate rounded-md border px-2 py-0.5 text-[0.68rem] font-semibold"
+        class="max-w-[12rem] truncate rounded-md border px-2 py-0.5 text-[0.68rem] font-semibold sm:max-w-[14rem]"
         :class="statusTone"
         role="status"
         aria-live="polite"
         data-testid="transcript-agent-status"
       >
-        {{ agentStatusLabel }}
+        {{ agentStatusLabel || t("agent.sayWake", { phrase: wakePhrase }) }}
       </span>
     </div>
 
@@ -111,24 +113,25 @@ const statusTone = computed(() => {
 
     <div
       ref="transcriptLog"
-      class="flex min-h-[12rem] flex-1 flex-col space-y-2.5 overflow-y-auto rounded-lg border border-slate-100 bg-slate-50/80 p-3 sm:min-h-[16rem] sm:p-4"
+      class="flex min-h-[10rem] flex-1 flex-col space-y-2.5 overflow-y-auto rounded-lg border border-slate-100 bg-slate-50/80 p-3 sm:min-h-[16rem] sm:p-4"
       role="log"
       aria-live="polite"
       aria-relevant="additions text"
-      aria-label="Conversation transcript"
+      :aria-label="t('transcript.logAria')"
     >
       <p
         v-if="entries.length === 0 && !draftText"
         class="m-0 my-auto self-center py-6 text-center text-base font-medium leading-7 text-slate-500 sm:max-w-md sm:text-lg"
+        data-testid="transcript-empty"
       >
-        Say “{{ wakePhrase }}”, then speak your turn.
+        {{ t("transcript.empty", { phrase: wakePhrase }) }}
       </p>
       <article
         v-for="entry in entries"
         :key="entry.id"
         class="rounded-lg border border-cyan-100 bg-white px-3 py-2.5 shadow-sm sm:px-3.5"
       >
-        <p class="mb-0.5 text-xs font-bold text-cyan-900">You</p>
+        <p class="mb-0.5 text-xs font-bold text-cyan-900">{{ t("transcript.you") }}</p>
         <p class="m-0 whitespace-pre-wrap break-words text-base leading-7 text-slate-800 sm:text-lg">
           {{ entry.text }}
         </p>
@@ -138,13 +141,13 @@ const statusTone = computed(() => {
         class="m-0 flex items-center gap-2 text-xs font-medium text-rose-700"
       >
         <span class="h-2 w-2 animate-pulse rounded-full bg-rose-600" aria-hidden="true"></span>
-        Listening… pause briefly or select End turn when finished.
+        {{ t("transcript.listeningHint") }}
       </p>
       <p
         v-else-if="agentStatus === 'thinking' && state === 'transcribing'"
         class="m-0 text-xs font-medium text-cyan-800"
       >
-        Processing speech…
+        {{ t("transcript.processingSpeech") }}
       </p>
       <p
         v-if="feedbackLoading"
@@ -152,16 +155,16 @@ const statusTone = computed(() => {
         role="status"
         aria-live="polite"
       >
-        Thinking — input is locked until the response arrives.
+        {{ t("transcript.thinkingLocked") }}
       </p>
       <article
         v-if="feedback"
         class="rounded-lg border border-cyan-200 bg-cyan-50/80 px-3 py-2.5 shadow-sm sm:px-3.5"
-        aria-label="Assistant response"
+        :aria-label="t('transcript.assistantAria')"
       >
         <div class="mb-1.5 flex flex-wrap items-center justify-between gap-2">
           <p class="m-0 text-xs font-bold text-cyan-950">
-            AskOrAct · {{ feedbackModel || "assistant" }}
+            AskOrAct · {{ feedbackModel || t("transcript.assistantFallback") }}
           </p>
           <button
             v-if="speechAvailable"
@@ -169,7 +172,7 @@ const statusTone = computed(() => {
             type="button"
             @click="assistantSpeaking ? emit('stopSpeaking') : emit('speak', feedback)"
           >
-            {{ assistantSpeaking ? "Stop speaking" : "Speak response" }}
+            {{ assistantSpeaking ? t("transcript.stopSpeaking") : t("transcript.speak") }}
           </button>
         </div>
         <p class="m-0 whitespace-pre-wrap break-words text-base leading-7 text-slate-800 sm:text-lg">
@@ -180,7 +183,7 @@ const statusTone = computed(() => {
           class="mb-0 mt-2 rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-xs leading-5 text-amber-950"
           role="status"
         >
-          This response is based on an earlier turn. Retry if you want an updated reply.
+          {{ t("transcript.staleResponse") }}
         </p>
       </article>
     </div>
@@ -191,20 +194,20 @@ const statusTone = computed(() => {
     >
       <div class="mb-1.5 flex flex-wrap items-center justify-between gap-2">
         <h3 id="draft-title" class="m-0 text-xs font-bold text-slate-900">
-          Transcript draft
+          {{ t("transcript.draftTitle") }}
         </h3>
         <span v-if="inputLocked" class="text-[0.65rem] font-semibold text-amber-800">
-          Locked while busy
+          {{ t("transcript.lockedBusy") }}
         </span>
       </div>
-      <label class="sr-only" for="transcript-draft">Editable transcript draft</label>
+      <label class="sr-only" for="transcript-draft">{{ t("transcript.draftLabel") }}</label>
       <textarea
         id="transcript-draft"
         class="min-h-[3.5rem] w-full resize-y rounded-md border border-slate-300 bg-slate-50 px-2.5 py-1.5 text-sm leading-6 text-slate-900 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-cyan-800 disabled:cursor-not-allowed disabled:bg-slate-100 disabled:text-slate-500"
         :value="draftText"
         :disabled="!reviewEnabled"
         rows="2"
-        placeholder="Your turn appears here. Edit if needed, then Retry response."
+        :placeholder="t('transcript.draftPlaceholder')"
         @input="emit('update:draftText', ($event.target as HTMLTextAreaElement).value)"
       ></textarea>
       <p v-if="validationMessage" class="mb-0 mt-1.5 rounded-md bg-rose-50 px-2.5 py-1.5 text-xs text-rose-800" role="alert">
@@ -217,7 +220,7 @@ const statusTone = computed(() => {
           :disabled="!reviewEnabled || (entries.length === 0 && !draftText)"
           @click="emit('clearTranscript')"
         >
-          Clear turn
+          {{ t("transcript.clearTurn") }}
         </button>
       </div>
     </div>

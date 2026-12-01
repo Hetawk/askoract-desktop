@@ -1,35 +1,28 @@
 // @vitest-environment node
 
 import { describe, expect, it } from "vitest";
+import { agentStatusLabel, createAppI18n } from "../i18n";
 import { resolveAgentUiStatus } from "./agentStatus";
 
 describe("resolveAgentUiStatus", () => {
   const base = {
     feedbackLoading: false,
     assistantSpeaking: false,
-    wakePhrase: "Hey AskOrAct",
   };
 
-  it("shows the wake prompt while idle (not a separate wake-listening label)", () => {
-    expect(resolveAgentUiStatus({ ...base, voiceState: "idle" })).toEqual({
-      status: "ready",
-      label: "Say Hey AskOrAct",
-    });
+  it("shows ready while idle (not a separate wake-listening label)", () => {
+    expect(resolveAgentUiStatus({ ...base, voiceState: "idle" })).toBe("ready");
   });
 
   it("uses Listening only for active mic capture", () => {
-    expect(resolveAgentUiStatus({ ...base, voiceState: "listening" }).label).toBe(
-      "Listening…",
-    );
+    expect(resolveAgentUiStatus({ ...base, voiceState: "listening" })).toBe("listening");
   });
 
   it("coalesces processing and feedback into Thinking", () => {
-    expect(resolveAgentUiStatus({ ...base, voiceState: "transcribing" }).label).toBe(
-      "Thinking…",
-    );
+    expect(resolveAgentUiStatus({ ...base, voiceState: "transcribing" })).toBe("thinking");
     expect(
-      resolveAgentUiStatus({ ...base, voiceState: "idle", feedbackLoading: true }).label,
-    ).toBe("Thinking…");
+      resolveAgentUiStatus({ ...base, voiceState: "idle", feedbackLoading: true }),
+    ).toBe("thinking");
   });
 
   it("prefers Responding while the assistant is speaking", () => {
@@ -39,17 +32,16 @@ describe("resolveAgentUiStatus", () => {
         voiceState: "idle",
         assistantSpeaking: true,
         feedbackLoading: true,
-      }).label,
-    ).toBe("Responding…");
+      }),
+    ).toBe("responding");
   });
+});
 
-  it("respects a custom wake phrase for the ready label", () => {
-    expect(
-      resolveAgentUiStatus({
-        ...base,
-        voiceState: "idle",
-        wakePhrase: "Hey Clinic",
-      }).label,
-    ).toBe("Say Hey Clinic");
+describe("agentStatusLabel", () => {
+  it("localizes the ready wake prompt in EN and ZH", () => {
+    const en = createAppI18n("en");
+    const zh = createAppI18n("zh-CN");
+    expect(agentStatusLabel(en.global.t, "ready", "Hey AskOrAct")).toBe("Say Hey AskOrAct");
+    expect(agentStatusLabel(zh.global.t, "ready", "Hey AskOrAct")).toBe("请说 Hey AskOrAct");
   });
 });

@@ -1,5 +1,12 @@
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, ref, watch } from "vue";
+import { useI18n } from "vue-i18n";
+import {
+  cameraErrorMessage,
+  cameraQualityLabel,
+  cameraStateLabel,
+  type CameraErrorCode,
+} from "../i18n";
 import {
   canCaptureStill,
   canStartCamera,
@@ -8,11 +15,10 @@ import {
   startCameraStream,
   stopMediaStream,
 } from "../services/camera";
-import {
-  CAMERA_STATE_LABELS,
-  type CameraQualityCue,
-  type CameraSessionState,
-  type CameraStillFrame,
+import type {
+  CameraQualityCue,
+  CameraSessionState,
+  CameraStillFrame,
 } from "../types/camera";
 
 const props = withDefaults(
@@ -37,15 +43,26 @@ const emit = defineEmits<{
   stateChange: [state: CameraSessionState];
 }>();
 
+const { t } = useI18n();
 const state = ref<CameraSessionState>("off");
-const errorMessage = ref("");
+const errorCode = ref<CameraErrorCode | null>(null);
+const captureFailed = ref(false);
 const videoRef = ref<HTMLVideoElement | null>(null);
 const lastStill = ref<CameraStillFrame | null>(null);
 const streamRef = ref<MediaStream | null>(null);
 let snapshotTimer: ReturnType<typeof setInterval> | undefined;
 let mounted = true;
 
-const statusLabel = computed(() => CAMERA_STATE_LABELS[state.value]);
+const statusLabel = computed(() => cameraStateLabel(t, state.value));
+const errorMessage = computed(() => {
+  if (captureFailed.value) {
+    return t("camera.captureFailed");
+  }
+  return errorCode.value ? cameraErrorMessage(t, errorCode.value) : "";
+});
+const qualityLabelText = computed(() =>
+  lastStill.value ? cameraQualityLabel(t, lastStill.value.quality.level) : "",
+);
 const previewActive = computed(() => state.value === "live");
 const startEnabled = computed(() =>
   canStartCamera({ state: state.value, userGesture: true }),
@@ -59,6 +76,23 @@ const captureEnabled = computed(() =>
     hasLiveStream: Boolean(streamRef.value),
   }),
 );
+
+const liveStatusText = computed(() => {
+  switch (state.value) {
+    case "requesting":
+      return t("camera.requesting");
+    case "live":
+      return t("camera.on");
+    case "denied":
+      return t("camera.denied");
+    case "unavailable":
+      return t("camera.unavailable");
+    case "error":
+      return t("camera.error");
+    default:
+      return t("camera.off");
+  }
+});
 
 watch(state, (next) => {
   emit("stateChange", next);
@@ -117,11 +151,12 @@ function takeSnapshot() {
   }
   const still = captureStillFromVideo(video);
   if (!still) {
-    errorMessage.value = "Could not capture a still frame from the live preview.";
+    captureFailed.value = true;
     return;
   }
   lastStill.value = still;
-  errorMessage.value = "";
+  captureFailed.value = false;
+  errorCode.value = null;
 }
 
 function startPeriodicSnapshots() {
@@ -146,7 +181,8 @@ async function startCamera(opts: { allowAutoStart?: boolean } = {}) {
   ) {
     return;
   }
-  errorMessage.value = "";
+  errorCode.value = null;
+  captureFailed.value = false;
   state.value = "requesting";
   teardownStream();
   clearSnapshotTimer();
@@ -160,7 +196,7 @@ async function startCamera(opts: { allowAutoStart?: boolean } = {}) {
   }
   if (!result.ok) {
     state.value = result.state;
-    errorMessage.value = result.message;
+    errorCode.value = result.errorCode;
     emit("qualityCue", null);
     return;
   }
@@ -182,7 +218,8 @@ function stopCamera() {
   clearSnapshotTimer();
   teardownStream();
   state.value = "off";
-  errorMessage.value = "";
+  errorCode.value = null;
+  captureFailed.value = false;
 }
 
 function clearStill() {
@@ -200,10 +237,10 @@ function clearStill() {
     <div v-if="variant === 'panel'" class="mb-3 flex items-start justify-between gap-3">
       <div>
         <p class="mb-1 text-[0.65rem] font-bold uppercase tracking-[0.12em] text-cyan-800">
-          Workstation camera
+          {{ t("camera.workstation") }}
         </p>
         <h2 id="camera-title" class="text-base font-bold tracking-tight text-slate-900">
-          Live preview
+          {{ t("camera.livePreview") }}
         </h2>
       </div>
       <span
@@ -214,7 +251,7 @@ function clearStill() {
             : 'border-slate-200 bg-slate-50 text-slate-600'
         "
       >
-        {{ previewActive ? "Live" : statusLabel }}
+        {{ previewActive ? t("camera.live") : statusLabel }}
       </span>
     </div>
 
@@ -230,7 +267,7 @@ function clearStill() {
             : 'w-full rounded-lg'
         "
       >
-        <h2 v-if="variant === 'circle'" id="camera-title" class="sr-only">Live camera</h2>
+        <h2 v-if="variant === 'circle'" id="camera-title" class="sr-only">{{ t("camera.title") }}</h2>
         <video
           ref="videoRef"
           class="h-full w-full object-cover"
@@ -241,7 +278,7 @@ function clearStill() {
           playsinline
           muted
           autoplay
-          aria-label="Live workstation camera preview"
+          :aria-label="t('camera.previewAria')"
         ></video>
         <div
           v-if="!previewActive"
@@ -260,14 +297,14 @@ function clearStill() {
             v-if="state === 'denied' || state === 'unavailable'"
             class="mb-0 px-1 text-[0.6rem] leading-3 text-slate-400"
           >
-            {{ state === "denied" ? "Permission needed" : "No camera found" }}
+            {{ state === "denied" ? t("camera.permissionNeeded") : t("camera.noCameraFound") }}
           </p>
         </div>
         <span
           v-if="previewActive"
           class="pointer-events-none absolute bottom-1 left-1/2 -translate-x-1/2 rounded bg-black/55 px-1.5 py-0.5 text-[0.55rem] font-semibold tracking-wide text-white"
         >
-          Live
+          {{ t("camera.live") }}
         </span>
       </div>
 
@@ -277,19 +314,7 @@ function clearStill() {
         role="status"
         aria-live="polite"
       >
-        {{
-          state === "requesting"
-            ? "Requesting camera…"
-            : state === "live"
-              ? "Camera on"
-              : state === "denied"
-                ? "Camera permission denied"
-                : state === "unavailable"
-                  ? "No camera available"
-                  : state === "error"
-                    ? "Camera unavailable"
-                    : "Camera off"
-        }}
+        {{ liveStatusText }}
       </p>
       <p
         v-else
@@ -297,24 +322,13 @@ function clearStill() {
         role="status"
         aria-live="polite"
       >
-        {{
-          state === "requesting"
-            ? "Requesting camera…"
-            : state === "live"
-              ? "Camera on"
-              : state === "denied"
-                ? "Camera permission denied"
-                : state === "unavailable"
-                  ? "No camera available"
-                  : state === "error"
-                    ? "Camera unavailable"
-                    : "Camera off"
-        }}
+        {{ liveStatusText }}
       </p>
 
       <p
-        v-if="errorMessage"
+        v-if="errorMessage && (variant === 'panel' || state === 'denied' || state === 'error' || state === 'unavailable')"
         class="mb-0 max-w-sm rounded-md bg-rose-50 px-3 py-2 text-center text-xs text-rose-800"
+        :class="variant === 'circle' ? 'sr-only' : ''"
         role="alert"
       >
         {{ errorMessage }}
@@ -326,9 +340,10 @@ function clearStill() {
           class="rounded-md border border-rose-300 bg-rose-50 px-2.5 font-bold text-rose-900 transition-colors hover:bg-rose-100 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-rose-700"
           :class="variant === 'circle' ? 'min-h-8 text-[0.65rem]' : 'min-h-10 px-3 py-2 text-xs'"
           type="button"
+          data-testid="stop-camera"
           @click="stopCamera"
         >
-          Stop camera
+          {{ t("camera.stop") }}
         </button>
         <button
           v-else
@@ -336,9 +351,10 @@ function clearStill() {
           :class="variant === 'circle' ? 'min-h-8 px-2.5 text-[0.65rem]' : 'min-h-10 px-3 py-2 text-xs'"
           type="button"
           :disabled="!startEnabled || state === 'requesting'"
+          data-testid="start-camera"
           @click="startCamera()"
         >
-          {{ state === "requesting" ? "Starting…" : "Turn camera on" }}
+          {{ state === "requesting" ? t("camera.starting") : t("camera.turnOn") }}
         </button>
         <button
           v-if="variant === 'panel'"
@@ -347,22 +363,22 @@ function clearStill() {
           :disabled="!captureEnabled"
           @click="takeSnapshot"
         >
-          Capture still
+          {{ t("camera.captureStill") }}
         </button>
       </div>
 
       <div
         v-if="lastStill && variant === 'panel'"
         class="mt-1 w-full rounded-lg border border-slate-200 bg-slate-50 p-3"
-        aria-label="Latest local still frame"
+        :aria-label="t('camera.stillAria')"
       >
         <div class="mb-2 flex items-start justify-between gap-2">
           <div>
             <p class="mb-0 text-[0.65rem] font-bold uppercase tracking-[0.1em] text-cyan-800">
-              Local still
+              {{ t("camera.localStill") }}
             </p>
             <p class="mb-0 mt-1 text-xs font-semibold text-slate-800">
-              {{ lastStill.quality.label }}
+              {{ qualityLabelText }}
             </p>
           </div>
           <button
@@ -370,16 +386,16 @@ function clearStill() {
             type="button"
             @click="clearStill"
           >
-            Clear still
+            {{ t("camera.clearStill") }}
           </button>
         </div>
         <img
           :src="lastStill.dataUrl"
-          alt="Captured workstation still kept in local memory only"
+          :alt="t('camera.stillAlt')"
           class="mb-2 max-h-28 w-full rounded-md object-cover"
         />
         <p class="mb-0 text-[0.7rem] leading-4 text-slate-500">
-          Frames stay in memory · vision upload is not enabled
+          {{ t("camera.framesStayLocal") }}
         </p>
       </div>
     </div>

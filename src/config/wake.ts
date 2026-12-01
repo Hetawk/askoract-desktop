@@ -1,4 +1,8 @@
-/** Default spoken wake phrase; keep lowercase alphanumeric for matching. */
+/**
+ * Default spoken wake phrase; keep lowercase alphanumeric for matching.
+ * UI chrome may be Chinese, but the wake utterance stays English unless
+ * overridden via `VITE_WAKE_PHRASE` (see README language section).
+ */
 export const DEFAULT_WAKE_PHRASE = "Hey AskOrAct";
 
 /** Normalized form used for detection (letters/digits/spaces only). */

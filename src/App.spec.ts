@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 
-import { flushPromises, mount } from "@vue/test-utils";
+import { flushPromises } from "@vue/test-utils";
 import { describe, expect, it } from "vitest";
 import App from "./App.vue";
 import QwenFeedbackPanel from "./components/QwenFeedbackPanel.vue";
@@ -9,10 +9,11 @@ import TopBar from "./components/TopBar.vue";
 import TranscriptPanel from "./components/TranscriptPanel.vue";
 import VoicePanel from "./components/VoicePanel.vue";
 import WorkflowSidebar from "./components/WorkflowSidebar.vue";
+import { mountWithI18n } from "./i18n/testUtils";
 
 describe("AskOrAct conversation workstation", () => {
   it("uses a compact header with wake-first transcript focus and circular camera", async () => {
-    const wrapper = mount(App);
+    const wrapper = mountWithI18n(App);
 
     expect(wrapper.text()).toContain("AskOrAct");
     expect(wrapper.text()).toContain("Desktop");
@@ -32,8 +33,8 @@ describe("AskOrAct conversation workstation", () => {
     expect(wrapper.find("audio").exists()).toBe(false);
     expect(wrapper.find("input[type='file']").exists()).toBe(false);
     expect(wrapper.find('input[type="checkbox"]').exists()).toBe(false);
-    // No redundant instructional hero above the transcript.
     expect(wrapper.find("main h1").exists()).toBe(false);
+    expect(wrapper.find('[data-testid="language-switcher"]').exists()).toBe(true);
 
     await wrapper.get("#review-tab").trigger("click");
     expect(wrapper.text()).toContain("Evidence & missing information");
@@ -44,15 +45,26 @@ describe("AskOrAct conversation workstation", () => {
     expect(wrapper.text()).toContain("No robot connection is configured.");
   });
 
+  it("switches visible chrome between English and Chinese at runtime", async () => {
+    const wrapper = mountWithI18n(App);
+
+    expect(wrapper.get('[data-testid="talk"]').text()).toBe("Talk");
+    expect(wrapper.get('[data-testid="recommend-only-footer"]').text()).toMatch(/recommend-only/i);
+
+    await wrapper.get('[data-testid="locale-zh"]').trigger("click");
+    expect(wrapper.get('[data-testid="talk"]').text()).toBe("说话");
+    expect(wrapper.text()).toContain("实时转写");
+    expect(wrapper.get('[data-testid="agent-status"]').text()).toContain("请说 Hey AskOrAct");
+    expect(wrapper.get('[data-testid="recommend-only-footer"]').text()).toContain("仅建议");
+
+    await wrapper.get('[data-testid="locale-en"]').trigger("click");
+    expect(wrapper.get('[data-testid="talk"]').text()).toBe("Talk");
+    expect(wrapper.text()).toContain("Live transcript");
+  });
+
   it("explains that Whisper capture needs the desktop runtime when Talk fails", async () => {
-    const wrapper = mount(App);
-    const talkButton = wrapper
-      .findAll("button")
-      .find((button) => button.text().trim() === "Talk");
-    if (!talkButton) {
-      throw new Error("Talk button was not rendered.");
-    }
-    await talkButton.trigger("click");
+    const wrapper = mountWithI18n(App);
+    await wrapper.get('[data-testid="talk"]').trigger("click");
 
     expect(wrapper.text()).toContain(
       "Local voice is available in the desktop app after the Whisper model is installed",
@@ -61,7 +73,7 @@ describe("AskOrAct conversation workstation", () => {
   });
 
   it("shows a recapture recommendation when a camera quality cue asks for it", async () => {
-    const wrapper = mount(ReviewPanels, {
+    const wrapper = mountWithI18n(ReviewPanels, {
       props: {
         cameraQualityCue: {
           level: "blurry",
@@ -80,7 +92,7 @@ describe("AskOrAct conversation workstation", () => {
   });
 
   it("keeps the transcript empty until speech updates arrive", () => {
-    const wrapper = mount(TranscriptPanel, {
+    const wrapper = mountWithI18n(TranscriptPanel, {
       props: { entries: [], state: "idle", wakePhrase: "Hey AskOrAct" },
     });
 
@@ -89,7 +101,7 @@ describe("AskOrAct conversation workstation", () => {
   });
 
   it("scrolls a new feedback response into view in the transcript panel", async () => {
-    const wrapper = mount(TranscriptPanel, {
+    const wrapper = mountWithI18n(TranscriptPanel, {
       props: { entries: [], state: "idle" },
     });
     const log = wrapper.get('[role="log"]').element;
@@ -110,7 +122,7 @@ describe("AskOrAct conversation workstation", () => {
   });
 
   it("offers End turn while the microphone is active", async () => {
-    const wrapper = mount(VoicePanel, {
+    const wrapper = mountWithI18n(VoicePanel, {
       props: {
         state: "listening",
         errorMessage: "",
@@ -119,7 +131,7 @@ describe("AskOrAct conversation workstation", () => {
       },
     });
 
-    const stopButton = wrapper.get("button");
+    const stopButton = wrapper.get('[data-testid="end-turn"]');
     expect(stopButton.text()).toBe("End turn");
     expect(wrapper.get('[data-testid="agent-status"]').text()).toBe("Listening…");
     await stopButton.trigger("click");
@@ -127,7 +139,7 @@ describe("AskOrAct conversation workstation", () => {
   });
 
   it("shows model download progress accessibly", () => {
-    const wrapper = mount(VoicePanel, {
+    const wrapper = mountWithI18n(VoicePanel, {
       props: {
         state: "installing_model",
         errorMessage: "",
@@ -144,7 +156,7 @@ describe("AskOrAct conversation workstation", () => {
   });
 
   it("keeps ready status as the wake prompt instead of a wake-listening flap", () => {
-    const wrapper = mount(VoicePanel, {
+    const wrapper = mountWithI18n(VoicePanel, {
       props: {
         state: "idle",
         errorMessage: "",
@@ -160,19 +172,19 @@ describe("AskOrAct conversation workstation", () => {
   });
 
   it("stacks review cards so their content stays readable in the tools panel", () => {
-    const wrapper = mount(ReviewPanels);
+    const wrapper = mountWithI18n(ReviewPanels);
     expect(wrapper.get("div.grid").classes()).toContain("grid-cols-1");
     expect(wrapper.get("div.grid").classes()).not.toContain("xl:grid-cols-2");
   });
 
   it("stacks workflow cards inside the narrow tools panel", () => {
-    const wrapper = mount(WorkflowSidebar);
+    const wrapper = mountWithI18n(WorkflowSidebar);
     expect(wrapper.get("div.grid").classes()).toContain("grid-cols-1");
     expect(wrapper.get("div.grid").classes()).not.toContain("sm:grid-cols-2");
   });
 
   it("auto-mode response panel has retry without a consent checkbox", async () => {
-    const wrapper = mount(QwenFeedbackPanel, {
+    const wrapper = mountWithI18n(QwenFeedbackPanel, {
       props: {
         transcript: "Please summarize this referral question clearly.",
         loading: false,
@@ -192,7 +204,7 @@ describe("AskOrAct conversation workstation", () => {
   });
 
   it("explains how to restore a disconnected feedback API", async () => {
-    const wrapper = mount(QwenFeedbackPanel, {
+    const wrapper = mountWithI18n(QwenFeedbackPanel, {
       props: {
         transcript: "Please summarize this referral question clearly.",
         loading: false,
@@ -210,12 +222,12 @@ describe("AskOrAct conversation workstation", () => {
   });
 
   it("shows a clear local API connection state", () => {
-    const wrapper = mount(TopBar, { props: { apiStatus: "connected" } });
+    const wrapper = mountWithI18n(TopBar, { props: { apiStatus: "connected" } });
     expect(wrapper.text()).toContain("Local API connected");
   });
 
   it("allows editing the draft without a confirm-draft gate", async () => {
-    const wrapper = mount(TranscriptPanel, {
+    const wrapper = mountWithI18n(TranscriptPanel, {
       props: {
         entries: [{ id: "1", text: "Original referral question needs clarity." }],
         state: "idle",

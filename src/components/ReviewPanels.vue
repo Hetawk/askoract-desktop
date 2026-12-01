@@ -1,104 +1,109 @@
 <script setup lang="ts">
 import { computed } from "vue";
+import { useI18n } from "vue-i18n";
+import { cameraQualityLabel } from "../i18n";
 import type { CameraQualityCue } from "../types/camera";
 
 const props = defineProps<{
   cameraQualityCue?: CameraQualityCue | null;
 }>();
 
+const { t } = useI18n();
+
 const usesCameraCue = computed(
   () => Boolean(props.cameraQualityCue?.suggestRecapture),
 );
 
 const recommendationLabel = computed(() =>
-  usesCameraCue.value ? "ASK · recapture" : "ASK",
+  usesCameraCue.value ? t("review.labelAskRecapture") : t("review.labelAsk"),
 );
 
 const recommendationTitle = computed(() =>
-  usesCameraCue.value
-    ? "Ask to recapture"
-    : "Request the missing context",
+  usesCameraCue.value ? t("review.askRecapture") : t("review.askMissing"),
 );
 
 const recommendationBody = computed(() =>
-  usesCameraCue.value
-    ? "A camera quality cue suggests the last still may be too noisy for a reliable look-at pass. This is a recommend-only recapture suggestion — nothing was ordered or executed."
-    : "This example is incomplete. It shows a recommendation label (ask / commit / abstain / escalate), not an executed action.",
+  usesCameraCue.value ? t("review.bodyRecapture") : t("review.bodyMissing"),
 );
 
 const evidenceSource = computed(() =>
-  usesCameraCue.value
-    ? "Local camera still (memory only)"
-    : "Session fixture",
+  usesCameraCue.value ? t("review.sourceCamera") : t("review.sourceFixture"),
 );
+
+const cueLabel = computed(() => {
+  if (!props.cameraQualityCue) {
+    return "";
+  }
+  return cameraQualityLabel(t, props.cameraQualityCue.level);
+});
 </script>
 
 <template>
-  <div class="grid grid-cols-1 gap-4">
+  <div class="grid grid-cols-1 gap-3 sm:gap-4">
     <section
-      class="rounded-xl border border-slate-200 border-t-[3px] border-t-cyan-800 bg-white p-4 shadow-sm sm:p-5"
+      class="rounded-xl border border-slate-200 border-t-[3px] border-t-cyan-800 bg-white p-3 shadow-sm sm:p-4"
       aria-labelledby="recommendation-title"
     >
-      <div class="mb-4 flex items-start justify-between gap-3">
+      <div class="mb-3 flex items-start justify-between gap-3 sm:mb-4">
         <div>
           <p class="mb-1 text-[0.65rem] font-bold uppercase tracking-[0.12em] text-cyan-800">
-            Review outcome
+            {{ t("review.outcome") }}
           </p>
           <h2 id="recommendation-title" class="text-base font-bold tracking-tight text-slate-900">
-            Recommendation
+            {{ t("review.recommendation") }}
           </h2>
         </div>
-        <span class="rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-1 text-sm font-extrabold tracking-wider text-emerald-900">
+        <span class="rounded-lg border border-emerald-200 bg-emerald-50 px-2.5 py-1 text-xs font-extrabold tracking-wider text-emerald-900 sm:px-3 sm:text-sm">
           {{ recommendationLabel }}
         </span>
       </div>
       <h3 class="mb-1.5 text-base font-bold text-slate-800">{{ recommendationTitle }}</h3>
-      <p class="mb-4 text-sm leading-6 text-slate-600">
+      <p class="mb-3 text-sm leading-6 text-slate-600 sm:mb-4">
         {{ recommendationBody }}
       </p>
-      <div class="flex flex-wrap gap-2" aria-label="Recommendation labels">
-        <span class="rounded-md border border-emerald-200 bg-emerald-50 px-2.5 py-1 text-xs font-bold text-emerald-900">Ask</span>
-        <span class="rounded-md border border-slate-200 bg-slate-50 px-2.5 py-1 text-xs text-slate-600">Commit</span>
-        <span class="rounded-md border border-slate-200 bg-slate-50 px-2.5 py-1 text-xs text-slate-600">Abstain</span>
-        <span class="rounded-md border border-slate-200 bg-slate-50 px-2.5 py-1 text-xs text-slate-600">Escalate</span>
+      <div class="flex flex-wrap gap-2" :aria-label="t('review.labelsAria')">
+        <span class="rounded-md border border-emerald-200 bg-emerald-50 px-2.5 py-1 text-xs font-bold text-emerald-900">{{ t("review.ask") }}</span>
+        <span class="rounded-md border border-slate-200 bg-slate-50 px-2.5 py-1 text-xs text-slate-600">{{ t("review.commit") }}</span>
+        <span class="rounded-md border border-slate-200 bg-slate-50 px-2.5 py-1 text-xs text-slate-600">{{ t("review.abstain") }}</span>
+        <span class="rounded-md border border-slate-200 bg-slate-50 px-2.5 py-1 text-xs text-slate-600">{{ t("review.escalate") }}</span>
       </div>
-      <p class="mb-0 mt-4 text-xs text-slate-500">Labels only · no option has been executed.</p>
+      <p class="mb-0 mt-3 text-xs text-slate-500 sm:mt-4">{{ t("review.labelsOnly") }}</p>
     </section>
 
     <section
-      class="rounded-xl border border-slate-200 bg-white p-4 shadow-sm sm:p-5"
+      class="rounded-xl border border-slate-200 bg-white p-3 shadow-sm sm:p-4"
       aria-labelledby="evidence-title"
     >
-      <div class="mb-4">
+      <div class="mb-3 sm:mb-4">
         <p class="mb-1 text-[0.65rem] font-bold uppercase tracking-[0.12em] text-cyan-800">
-          Context
+          {{ t("review.context") }}
         </p>
         <h2 id="evidence-title" class="text-base font-bold tracking-tight text-slate-900">
-          Evidence &amp; missing information
+          {{ t("review.evidenceTitle") }}
         </h2>
       </div>
       <dl class="divide-y divide-slate-100">
         <div class="flex justify-between gap-4 py-3 first:pt-0">
-          <dt class="text-sm text-slate-600">Referral question</dt>
-          <dd class="m-0 text-right text-sm font-semibold text-amber-800">Not supplied</dd>
+          <dt class="text-sm text-slate-600">{{ t("review.referral") }}</dt>
+          <dd class="m-0 text-right text-sm font-semibold text-amber-800">{{ t("review.notSupplied") }}</dd>
         </div>
         <div class="flex justify-between gap-4 py-3">
-          <dt class="text-sm text-slate-600">Supporting details</dt>
-          <dd class="m-0 text-right text-sm font-semibold text-slate-700">Not included</dd>
+          <dt class="text-sm text-slate-600">{{ t("review.supporting") }}</dt>
+          <dd class="m-0 text-right text-sm font-semibold text-slate-700">{{ t("review.notIncluded") }}</dd>
         </div>
         <div class="flex justify-between gap-4 py-3">
-          <dt class="text-sm text-slate-600">Data source</dt>
+          <dt class="text-sm text-slate-600">{{ t("review.dataSource") }}</dt>
           <dd class="m-0 text-right text-sm font-semibold text-slate-700">{{ evidenceSource }}</dd>
         </div>
         <div v-if="cameraQualityCue" class="flex justify-between gap-4 py-3 last:pb-0">
-          <dt class="text-sm text-slate-600">Camera quality cue</dt>
+          <dt class="text-sm text-slate-600">{{ t("review.cameraCue") }}</dt>
           <dd class="m-0 max-w-[14rem] text-right text-sm font-semibold text-amber-900">
-            {{ cameraQualityCue.label }}
+            {{ cueLabel }}
           </dd>
         </div>
       </dl>
-      <p class="mb-0 mt-4 text-xs text-slate-500">
-        Camera cues are local heuristics. Recommendations are not actions.
+      <p class="mb-0 mt-3 text-xs text-slate-500 sm:mt-4">
+        {{ t("review.cuesNote") }}
       </p>
     </section>
   </div>
