@@ -179,6 +179,13 @@ not imply the physical robot is moving.
   nested desktop repo; both copies were SHA-256 verified.
 - The nested desktop repository uses `main`; `origin/main` includes the
   mascot icon update and tracked Rust `Cargo.lock`.
+- Desktop CI now checks the Vue frontend and native Rust tests on macOS,
+  Windows, and Linux. A `vMAJOR.MINOR.PATCH` tag is the release trigger for
+  macOS, Windows, and Linux installers; the website's Downloads page discovers
+  published GitHub releases directly.
+- Signed Tauri in-app updates and platform signing/notarization are not
+  configured yet; publishing installers must not be described as enabling
+  automatic in-app updates.
 - All requested Tauri PNG, Windows ICO/tile, and macOS ICNS variants now use
   the mascot; the macOS app and DMG build successfully, while native visual
   rendering on target operating systems still needs review.
