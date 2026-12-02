@@ -12,6 +12,11 @@ const mocks = vi.hoisted(() => ({
   startVoiceCapture: vi.fn(),
   stopVoiceCapture: vi.fn(),
   subscribeToVoiceUpdates: vi.fn(),
+  getWhisperModelStatus: vi.fn(),
+  downloadWhisperModel: vi.fn(),
+  installWhisperModel: vi.fn(),
+  cancelWhisperModelDownload: vi.fn(),
+  isBrowserVoiceCaptureLimited: vi.fn(),
 }));
 
 vi.mock("./services/feedback", () => ({
@@ -25,6 +30,14 @@ vi.mock("./services/voice", () => ({
   startVoiceCapture: mocks.startVoiceCapture,
   stopVoiceCapture: mocks.stopVoiceCapture,
   subscribeToVoiceUpdates: mocks.subscribeToVoiceUpdates,
+}));
+
+vi.mock("./services/whisperModel", () => ({
+  getWhisperModelStatus: mocks.getWhisperModelStatus,
+  downloadWhisperModel: mocks.downloadWhisperModel,
+  installWhisperModel: mocks.installWhisperModel,
+  cancelWhisperModelDownload: mocks.cancelWhisperModelDownload,
+  isBrowserVoiceCaptureLimited: mocks.isBrowserVoiceCaptureLimited,
 }));
 
 vi.mock("./services/wakePhrase", async () => {
@@ -48,6 +61,23 @@ describe("auto feedback request lifecycle", () => {
     sendVoiceUpdate = undefined;
     mocks.checkDemoApi.mockResolvedValue(true);
     mocks.hasLocalWhisperModel.mockResolvedValue(true);
+    mocks.isBrowserVoiceCaptureLimited.mockReturnValue(false);
+    mocks.getWhisperModelStatus.mockResolvedValue({
+      phase: "installed",
+      progress: 100,
+      installed: true,
+      downloaded: true,
+      installedPath: "/tmp/ggml-tiny.bin",
+      stagingPath: "/tmp/ggml-tiny.bin",
+    });
+    mocks.installLocalWhisperModel.mockResolvedValue({
+      phase: "installed",
+      progress: 100,
+      installed: true,
+      downloaded: true,
+      installedPath: "/tmp/ggml-tiny.bin",
+      stagingPath: "/tmp/ggml-tiny.bin",
+    });
     mocks.startVoiceCapture.mockResolvedValue(undefined);
     mocks.stopVoiceCapture.mockResolvedValue(undefined);
     mocks.subscribeToVoiceUpdates.mockImplementation(

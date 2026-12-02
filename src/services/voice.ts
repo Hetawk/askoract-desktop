@@ -1,6 +1,11 @@
 import { invoke, isTauri } from "@tauri-apps/api/core";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 import type { VoiceUpdate } from "../types/voice";
+import {
+  getWhisperModelStatus,
+  installWhisperModel,
+  type WhisperModelStatus,
+} from "./whisperModel";
 
 export async function subscribeToVoiceUpdates(
   onUpdate: (update: VoiceUpdate) => void,
@@ -20,17 +25,12 @@ export async function startVoiceCapture(): Promise<void> {
 }
 
 export async function hasLocalWhisperModel(): Promise<boolean> {
-  if (!isTauri()) {
-    return false;
-  }
-  return invoke<boolean>("has_local_whisper_model");
+  const status = await getWhisperModelStatus();
+  return status.installed;
 }
 
-export async function installLocalWhisperModel(): Promise<void> {
-  if (!isTauri()) {
-    throw new Error("desktop_only");
-  }
-  await invoke("install_local_whisper_model");
+export async function installLocalWhisperModel(): Promise<WhisperModelStatus> {
+  return installWhisperModel();
 }
 
 export async function stopVoiceCapture(): Promise<void> {

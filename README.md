@@ -198,15 +198,22 @@ sensitive information and then request feedback. Only transcript text is sent
 to the configured Qwen endpoint. Do not assume provider retention/training
 terms; use synthetic demo content only.
 
-The local Whisper model is downloaded only after selecting **Download local
-model** in the desktop app. The voice panel shows download percentage and a
-progress bar; the app verifies the expected file size and SHA-256 checksum
-before marking the model ready. Keep the app open until installation finishes.
-If it fails, the panel offers a retry. On macOS, the verified model is kept at
-`~/Library/Application Support/com.askoract.desktop/ggml-tiny.bin`; other
-platforms use the app's per-user application-data directory. The model is not
-stored in the Git repository. If it is absent on another computer, the same
-download control installs it there.
+When the Whisper model is missing, the Voice panel shows **Install model**
+(primary) and **Download model** (backup). **Download** fetches the verified
+`ggml-tiny` weights (~74 MiB) into `desktop/models/` (Vite preview) or app data
+(Tauri). **Install** places the verified file into the per-user app-data path
+Tauri uses for capture. The panel shows status (not downloaded / downloading /
+downloaded / installed / error) with progress while a transfer runs. Keep the
+app open until installation finishes. Browser/Vite preview can prepare files but
+cannot run Whisper.cpp — local capture still needs the Tauri desktop app (and
+libclang/Rust on Windows when building from source).
+
+CLI helper (same paths): `node scripts/whisper-model.mjs status|download|install`.
+
+On macOS, the verified model is kept at
+`~/Library/Application Support/com.askoract.desktop/ggml-tiny.bin`; Windows uses
+`%APPDATA%\com.askoract.desktop\ggml-tiny.bin`. The model is not stored in the
+Git repository.
 
 The Qwen URL/key and `DATABASE_URL` belong to the Python backend, never the
 packaged Vue/Tauri client. Variable **names** (see `.env.example`):

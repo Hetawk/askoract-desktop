@@ -14,12 +14,18 @@ import WorkflowSidebar from "./components/WorkflowSidebar.vue";
 import { resolveWakePhrase } from "./config/wake";
 import { agentStatusLabel, validationReasonMessage } from "./i18n";
 import {
-  hasLocalWhisperModel,
   installLocalWhisperModel,
   startVoiceCapture,
   stopVoiceCapture,
   subscribeToVoiceUpdates,
 } from "./services/voice";
+import {
+  cancelWhisperModelDownload,
+  downloadWhisperModel,
+  getWhisperModelStatus,
+  isBrowserVoiceCaptureLimited,
+  type WhisperModelPhase,
+} from "./services/whisperModel";
 import { checkDemoApi, requestDemoFeedback } from "./services/feedback";
 import { validateTranscriptDraft } from "./services/transcriptValidation";
 import { checkForDesktopUpdate, installDesktopUpdate } from "./services/updates";
@@ -57,7 +63,11 @@ const assistantSpeaking = ref(false);
 const activePanel = ref<"feedback" | "review" | "workflow">("feedback");
 const modelDownloadProgress = ref<number | null>(null);
 const modelInstalled = ref(false);
+const modelDownloaded = ref(false);
+const modelPhase = ref<WhisperModelPhase | null>(null);
 const modelInstallFailed = ref(false);
+const browserCaptureLimited = isBrowserVoiceCaptureLimited();
+let modelPollTimer: number | undefined;
 const turnComplete = ref(false);
 const cameraQualityCue = ref<CameraQualityCue | null>(null);
 const updateStatus = ref<"hidden" | "available" | "downloading" | "error">("hidden");
@@ -411,6 +421,67 @@ function retryUpdate() {
   void checkForAppUpdate();
 }
 
+async function refreshModelStatus(opts: { syncVoiceState?: boolean } = {}) {
+  const status = await getWhisperModelStatus();
+  modelInstalled.value = status.installed;
+  modelDownloaded.value = status.downloaded;
+  modelPhase.value = status.phase;
+  if (status.progress !== null && status.progress !== undefined) {
+    modelDownloadProgress.value = status.progress;
+  }
+  if (status.phase === "error") {
+    modelInstallFailed.value = true;
+  }
+  if (opts.syncVoiceState) {
+    if (status.installed) {
+      if (
+        state.value === "model_missing" ||
+        state.value === "checking_model" ||
+        state.value === "installing_model"
+      ) {
+        state.value = browserCaptureLimited ? "unavailable" : "idle";
+        if (browserCaptureLimited) {
+          errorMessage.value = t("errors.modelReadyBrowserLimited");
+        }
+      }
+    } else if (
+      state.value === "idle" ||
+      state.value === "checking_model" ||
+      state.value === "installing_model"
+    ) {
+      state.value = "model_missing";
+    }
+  }
+  return status;
+}
+
+function stopModelPoll() {
+  if (modelPollTimer !== undefined) {
+    window.clearInterval(modelPollTimer);
+    modelPollTimer = undefined;
+  }
+}
+
+function startModelPoll() {
+  stopModelPoll();
+  modelPollTimer = window.setInterval(() => {
+    void (async () => {
+      const status = await refreshModelStatus({ syncVoiceState: true });
+      if (status.phase !== "downloading" && status.phase !== "installing") {
+        stopModelPoll();
+        if (status.phase !== "error" && state.value === "installing_model") {
+          state.value = status.installed
+            ? browserCaptureLimited
+              ? "unavailable"
+              : "idle"
+            : "model_missing";
+        }
+        armWakeIfReady();
+      }
+    })();
+  }, 400);
+}
+
 onMounted(async () => {
   window.addEventListener("keydown", onKeydown);
   void applyWindowTitle();
@@ -423,13 +494,15 @@ onMounted(async () => {
   }
   try {
     unlisten = await subscribeToVoiceUpdates(handleVoiceUpdate);
-    if (unlisten) {
-      state.value = "checking_model";
-      modelInstalled.value = await hasLocalWhisperModel();
-      state.value = modelInstalled.value ? "idle" : "model_missing";
-    } else if (!isTauri()) {
-      // Browser preview: no Whisper; wake + typed draft still work.
-      state.value = "idle";
+    state.value = "checking_model";
+    const status = await refreshModelStatus();
+    if (status.installed) {
+      state.value = browserCaptureLimited ? "unavailable" : "idle";
+      if (browserCaptureLimited) {
+        errorMessage.value = t("errors.modelReadyBrowserLimited");
+      }
+    } else {
+      state.value = "model_missing";
     }
   } catch {
     state.value = "error";
@@ -441,6 +514,7 @@ onMounted(async () => {
 onUnmounted(() => {
   window.removeEventListener("keydown", onKeydown);
   clearSilenceTimer();
+  stopModelPoll();
   disarmWake();
   wakeListener = null;
   if (updateCheckTimer !== undefined) {
@@ -471,32 +545,105 @@ async function startListening(opts: { fromWake?: boolean } = {}) {
     turnComplete.value = false;
     autoFeedbackPending = false;
   } catch {
-    state.value = "error";
     turnComplete.value = previousTurnComplete;
     errorMessage.value = opts.fromWake
       ? t("errors.wakeNeedsWhisper")
       : t("errors.voiceNeedsDesktop");
+    state.value = modelInstalled.value ? "error" : "model_missing";
     armWakeIfReady();
   }
 }
 
 async function installModel() {
   state.value = "installing_model";
-  modelDownloadProgress.value = 0;
+  modelPhase.value = "installing";
+  modelDownloadProgress.value = modelDownloaded.value ? 100 : 0;
   modelInstallFailed.value = false;
   errorMessage.value = "";
   disarmWake();
   try {
-    await installLocalWhisperModel();
+    if (!modelDownloaded.value && !modelInstalled.value) {
+      modelPhase.value = "downloading";
+      startModelPoll();
+      await downloadWhisperModel();
+    }
+    const status = await installLocalWhisperModel();
+    stopModelPoll();
     modelDownloadProgress.value = 100;
-    modelInstalled.value = true;
-    state.value = "idle";
+    modelInstalled.value = status.installed;
+    modelDownloaded.value = status.downloaded;
+    modelPhase.value = status.phase;
+    if (status.installed) {
+      if (browserCaptureLimited) {
+        state.value = "unavailable";
+        errorMessage.value = t("errors.modelReadyBrowserLimited");
+      } else {
+        state.value = "idle";
+        errorMessage.value = "";
+      }
+    } else {
+      state.value = "model_missing";
+      modelInstallFailed.value = true;
+      errorMessage.value = t("errors.modelInstallFailed");
+    }
     armWakeIfReady();
   } catch {
-    state.value = "error";
+    stopModelPoll();
+    state.value = "model_missing";
+    modelPhase.value = "error";
     modelInstallFailed.value = true;
     errorMessage.value = t("errors.modelInstallFailed");
+    armWakeIfReady();
   }
+}
+
+async function downloadModel() {
+  state.value = "installing_model";
+  modelPhase.value = "downloading";
+  modelDownloadProgress.value = 0;
+  modelInstallFailed.value = false;
+  errorMessage.value = "";
+  disarmWake();
+  startModelPoll();
+  try {
+    await downloadWhisperModel();
+    const status = await refreshModelStatus();
+    stopModelPoll();
+    modelDownloadProgress.value = 100;
+    if (status.downloaded || status.installed) {
+      modelPhase.value = status.installed ? "installed" : "downloaded";
+      state.value = status.installed
+        ? browserCaptureLimited
+          ? "unavailable"
+          : "idle"
+        : "model_missing";
+      if (status.installed && browserCaptureLimited) {
+        errorMessage.value = t("errors.modelReadyBrowserLimited");
+      }
+    } else {
+      modelPhase.value = "error";
+      modelInstallFailed.value = true;
+      state.value = "model_missing";
+      errorMessage.value = t("errors.modelDownloadFailed");
+    }
+    armWakeIfReady();
+  } catch {
+    stopModelPoll();
+    state.value = "model_missing";
+    modelPhase.value = "error";
+    modelInstallFailed.value = true;
+    errorMessage.value = t("errors.modelDownloadFailed");
+    armWakeIfReady();
+  }
+}
+
+async function cancelModelDownload() {
+  await cancelWhisperModelDownload();
+  stopModelPoll();
+  await refreshModelStatus();
+  state.value = "model_missing";
+  modelPhase.value = modelDownloaded.value ? "downloaded" : "missing";
+  armWakeIfReady();
 }
 
 async function stopListening() {
@@ -684,11 +831,16 @@ function stopSpeaking() {
               :assistant-speaking="assistantSpeaking"
               :model-progress="modelDownloadProgress"
               :model-installed="modelInstalled"
+              :model-downloaded="modelDownloaded"
+              :model-phase="modelPhase"
               :model-install-failed="modelInstallFailed"
+              :browser-capture-limited="browserCaptureLimited"
               :wake-phrase="wakePhrase"
               :wake-supported="wakeSupported"
               :input-locked="inputLocked"
               @install="installModel"
+              @download="downloadModel"
+              @cancel-download="cancelModelDownload"
               @start="startListening()"
               @stop="stopListening"
             />

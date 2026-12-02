@@ -1,9 +1,11 @@
 <script setup lang="ts">
+import { computed } from "vue";
 import { useI18n } from "vue-i18n";
 import type { AgentUiStatus } from "../types/agentStatus";
 import type { VoiceSessionState } from "../types/voice";
+import type { WhisperModelPhase } from "../services/whisperModel";
 
-withDefaults(
+const props = withDefaults(
   defineProps<{
     state: VoiceSessionState;
     agentStatus: AgentUiStatus;
@@ -12,7 +14,10 @@ withDefaults(
     assistantSpeaking?: boolean;
     modelProgress?: number | null;
     modelInstalled?: boolean;
+    modelDownloaded?: boolean;
+    modelPhase?: WhisperModelPhase | null;
     modelInstallFailed?: boolean;
+    browserCaptureLimited?: boolean;
     wakePhrase?: string;
     wakeSupported?: boolean;
     inputLocked?: boolean;
@@ -21,7 +26,10 @@ withDefaults(
     assistantSpeaking: false,
     modelProgress: null,
     modelInstalled: false,
+    modelDownloaded: false,
+    modelPhase: null,
     modelInstallFailed: false,
+    browserCaptureLimited: false,
     wakePhrase: "Hey AskOrAct",
     wakeSupported: false,
     inputLocked: false,
@@ -30,12 +38,68 @@ withDefaults(
 
 defineEmits<{
   install: [];
+  download: [];
+  cancelDownload: [];
   start: [];
   stop: [];
 }>();
 
 const { t } = useI18n();
 const waveformBars = Array.from({ length: 20 }, (_, index) => index);
+
+const modelBusy = computed(
+  () =>
+    props.state === "installing_model" ||
+    props.state === "checking_model" ||
+    props.modelPhase === "downloading" ||
+    props.modelPhase === "installing",
+);
+
+const needsModelAction = computed(
+  () =>
+    !props.modelInstalled &&
+    (props.state === "model_missing" ||
+      props.state === "unavailable" ||
+      props.state === "error" ||
+      props.modelInstallFailed ||
+      props.modelPhase === "missing" ||
+      props.modelPhase === "downloaded" ||
+      props.modelPhase === "error" ||
+      props.modelPhase === "downloading" ||
+      props.modelPhase === "installing"),
+);
+
+const modelStatusLabel = computed(() => {
+  if (props.modelInstalled || props.modelPhase === "installed") {
+    return t("voice.modelStatusInstalled");
+  }
+  if (props.modelPhase === "downloading" || props.state === "installing_model") {
+    return t("voice.modelStatusDownloading");
+  }
+  if (props.modelPhase === "installing") {
+    return t("voice.modelStatusInstalling");
+  }
+  if (props.modelDownloaded || props.modelPhase === "downloaded") {
+    return t("voice.modelStatusDownloaded");
+  }
+  if (props.modelPhase === "error" || props.modelInstallFailed) {
+    return t("voice.modelStatusError");
+  }
+  return t("voice.modelStatusMissing");
+});
+
+const unavailableDetail = computed(() => {
+  if (props.state === "model_missing" || (!props.modelInstalled && props.modelPhase === "missing")) {
+    return t("voice.modelMissing");
+  }
+  if (props.browserCaptureLimited) {
+    return t("voice.whisperNeedsTauri");
+  }
+  if (props.state === "unavailable") {
+    return t("voice.whisperNeedsTauri");
+  }
+  return t("voice.fixAndRetry");
+});
 </script>
 
 <template>
@@ -89,7 +153,7 @@ const waveformBars = Array.from({ length: 20 }, (_, index) => index);
     </div>
 
     <div
-      v-if="state === 'installing_model'"
+      v-if="modelBusy && modelProgress !== null"
       class="mb-2"
       aria-live="polite"
       aria-atomic="true"
@@ -118,39 +182,70 @@ const waveformBars = Array.from({ length: 20 }, (_, index) => index);
     </p>
 
     <div
-      v-if="agentStatus === 'unavailable' || state === 'error' || state === 'unavailable' || state === 'model_missing'"
+      v-if="agentStatus === 'unavailable' || state === 'error' || state === 'unavailable' || state === 'model_missing' || needsModelAction"
       class="mb-2 rounded-lg border border-amber-200 bg-amber-50 px-2.5 py-2"
       role="status"
       aria-live="polite"
+      data-testid="voice-unavailable"
     >
       <p class="mb-0.5 text-xs font-bold text-amber-950">{{ t("voice.unavailableTitle") }}</p>
-      <p class="mb-0 text-[0.7rem] leading-4 text-amber-900">
-        {{
-          state === "model_missing"
-            ? t("voice.modelMissing")
-            : state === "unavailable"
-              ? t("voice.whisperNeedsTauri")
-              : t("voice.fixAndRetry")
-        }}
+      <p class="mb-1 text-[0.7rem] leading-4 text-amber-900">
+        {{ unavailableDetail }}
+      </p>
+      <p class="mb-0 text-[0.7rem] leading-4 text-amber-900" data-testid="model-status">
+        {{ t("voice.modelStatusLabel") }}: {{ modelStatusLabel }}
+      </p>
+      <p
+        v-if="browserCaptureLimited"
+        class="mb-0 mt-1 text-[0.7rem] leading-4 text-amber-900"
+        data-testid="browser-voice-note"
+      >
+        {{ t("voice.browserPrepareNote") }}
       </p>
     </div>
 
-    <button
-      v-if="state === 'model_missing' || modelInstallFailed"
-      class="min-h-10 w-full rounded-lg bg-cyan-900 px-3 py-2 text-sm font-bold text-white transition-colors hover:bg-cyan-950 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-cyan-800"
-      type="button"
-      @click="$emit('install')"
-    >
-      {{ modelInstallFailed ? t("voice.retryDownload") : t("voice.downloadModel") }}
-    </button>
-    <button
-      v-else-if="state === 'installing_model' || state === 'checking_model'"
-      class="min-h-10 w-full cursor-wait rounded-lg bg-slate-300 px-3 py-2 text-sm font-bold text-slate-600"
-      type="button"
-      disabled
-    >
-      {{ state === "installing_model" ? t("voice.installing") : t("voice.checking") }}
-    </button>
+    <div v-if="needsModelAction || modelBusy" class="flex flex-col gap-1.5">
+      <button
+        class="min-h-10 w-full rounded-lg bg-cyan-900 px-3 py-2 text-sm font-bold text-white transition-colors hover:bg-cyan-950 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-cyan-800 disabled:cursor-wait disabled:bg-slate-300 disabled:text-slate-600"
+        type="button"
+        data-testid="install-model"
+        :disabled="modelBusy"
+        :aria-label="t('voice.installModelAria')"
+        @click="$emit('install')"
+      >
+        {{
+          modelBusy && modelPhase === "installing"
+            ? t("voice.installing")
+            : modelInstallFailed
+              ? t("voice.retryInstall")
+              : t("voice.installModel")
+        }}
+      </button>
+      <button
+        class="min-h-10 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm font-bold text-slate-800 transition-colors hover:bg-slate-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-cyan-800 disabled:cursor-wait disabled:bg-slate-100 disabled:text-slate-500"
+        type="button"
+        data-testid="download-model"
+        :disabled="modelBusy && modelPhase !== 'downloading'"
+        :aria-label="t('voice.downloadModelAria')"
+        @click="modelPhase === 'downloading' ? $emit('cancelDownload') : $emit('download')"
+      >
+        {{
+          modelPhase === "downloading"
+            ? t("voice.cancelDownload")
+            : modelInstallFailed
+              ? t("voice.retryDownload")
+              : t("voice.downloadModel")
+        }}
+      </button>
+      <button
+        v-if="state === 'checking_model'"
+        class="min-h-10 w-full cursor-wait rounded-lg bg-slate-300 px-3 py-2 text-sm font-bold text-slate-600"
+        type="button"
+        disabled
+      >
+        {{ t("voice.checking") }}
+      </button>
+    </div>
     <button
       v-else-if="state === 'listening' || state === 'requesting' || state === 'transcribing'"
       class="min-h-10 w-full rounded-lg border border-rose-300 bg-rose-50 px-3 py-2 text-sm font-bold text-rose-900 transition-colors hover:bg-rose-100 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-rose-700 disabled:cursor-wait disabled:opacity-70"
@@ -160,6 +255,16 @@ const waveformBars = Array.from({ length: 20 }, (_, index) => index);
       @click="$emit('stop')"
     >
       {{ state === "transcribing" ? t("voice.endingTurn") : t("voice.endTurn") }}
+    </button>
+    <button
+      v-else-if="browserCaptureLimited"
+      class="min-h-10 w-full cursor-not-allowed rounded-lg border border-slate-200 bg-slate-100 px-3 py-2 text-sm font-bold text-slate-500"
+      type="button"
+      disabled
+      data-testid="talk-needs-tauri"
+      :aria-label="t('voice.talkNeedsTauri')"
+    >
+      {{ t("voice.talkNeedsTauri") }}
     </button>
     <button
       v-else

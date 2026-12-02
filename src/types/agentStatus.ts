@@ -25,7 +25,11 @@ export type AgentUiStatusInput = {
 export function resolveAgentUiStatus(input: AgentUiStatusInput): AgentUiStatus {
   const { voiceState, feedbackLoading, assistantSpeaking } = input;
 
-  if (voiceState === "error" || voiceState === "unavailable") {
+  if (
+    voiceState === "error" ||
+    voiceState === "unavailable" ||
+    voiceState === "model_missing"
+  ) {
     return "unavailable";
   }
 

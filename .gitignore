@@ -12,6 +12,9 @@ dist
 dist-ssr
 *.local
 
+# Local Whisper model staging (download before install into AppData)
+/models/
+
 # Playwright
 /test-results/
 /playwright-report/

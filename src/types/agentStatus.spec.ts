@@ -35,6 +35,12 @@ describe("resolveAgentUiStatus", () => {
       }),
     ).toBe("responding");
   });
+
+  it("marks a missing Whisper model as unavailable", () => {
+    expect(resolveAgentUiStatus({ ...base, voiceState: "model_missing" })).toBe(
+      "unavailable",
+    );
+  });
 });
 
 describe("agentStatusLabel", () => {

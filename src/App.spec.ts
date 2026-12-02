@@ -1,7 +1,24 @@
 // @vitest-environment jsdom
 
 import { flushPromises } from "@vue/test-utils";
-import { describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+
+const whisperMocks = vi.hoisted(() => ({
+  getWhisperModelStatus: vi.fn(),
+  downloadWhisperModel: vi.fn(),
+  installWhisperModel: vi.fn(),
+  cancelWhisperModelDownload: vi.fn(),
+  isBrowserVoiceCaptureLimited: vi.fn(),
+}));
+
+vi.mock("./services/whisperModel", () => ({
+  getWhisperModelStatus: whisperMocks.getWhisperModelStatus,
+  downloadWhisperModel: whisperMocks.downloadWhisperModel,
+  installWhisperModel: whisperMocks.installWhisperModel,
+  cancelWhisperModelDownload: whisperMocks.cancelWhisperModelDownload,
+  isBrowserVoiceCaptureLimited: whisperMocks.isBrowserVoiceCaptureLimited,
+}));
+
 import App from "./App.vue";
 import QwenFeedbackPanel from "./components/QwenFeedbackPanel.vue";
 import ReviewPanels from "./components/ReviewPanels.vue";
@@ -12,22 +29,36 @@ import WorkflowSidebar from "./components/WorkflowSidebar.vue";
 import { mountWithI18n } from "./i18n/testUtils";
 
 describe("AskOrAct conversation workstation", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    whisperMocks.isBrowserVoiceCaptureLimited.mockReturnValue(true);
+    whisperMocks.getWhisperModelStatus.mockResolvedValue({
+      phase: "missing",
+      progress: null,
+      installed: false,
+      downloaded: false,
+      installedPath: "",
+      stagingPath: "models/ggml-tiny.bin",
+    });
+  });
+
   it("uses a compact header with wake-first transcript focus and circular camera", async () => {
     const wrapper = mountWithI18n(App);
+    await flushPromises();
 
     expect(wrapper.text()).toContain("AskOrAct");
     expect(wrapper.text()).toContain("Desktop");
     expect(wrapper.text()).toContain("Hey AskOrAct");
     expect(wrapper.text()).toContain("Live transcript");
-    expect(wrapper.text()).toContain("Say Hey AskOrAct");
-    expect(wrapper.text()).toContain("Talk");
+    expect(wrapper.text()).toContain("Install model");
+    expect(wrapper.text()).toContain("Download model");
     expect(wrapper.text()).toContain("Turn camera on");
     expect(wrapper.text()).toContain("AskOrAct feedback");
     expect(wrapper.text()).toMatch(/recommend-only|does not diagnose/i);
     expect(wrapper.find('aside[aria-label="Conversation controls and tools"]').exists()).toBe(true);
     expect(wrapper.find("div.h-dvh.overflow-hidden").exists()).toBe(true);
     expect(wrapper.find("header").classes()).toContain("min-h-11");
-    expect(wrapper.get('[data-testid="agent-status"]').text()).toMatch(/Say Hey AskOrAct|Thinking/);
+    expect(wrapper.get('[data-testid="agent-status"]').text()).toMatch(/Unavailable|Thinking/);
     expect(wrapper.get('[role="log"] p').classes()).toContain("sm:text-lg");
     expect(wrapper.text()).toMatch(/Checking local API|Local API connected|API not connected/);
     expect(wrapper.find("audio").exists()).toBe(false);
@@ -47,29 +78,33 @@ describe("AskOrAct conversation workstation", () => {
 
   it("switches visible chrome between English and Chinese at runtime", async () => {
     const wrapper = mountWithI18n(App);
+    await flushPromises();
 
-    expect(wrapper.get('[data-testid="talk"]').text()).toBe("Talk");
+    expect(wrapper.get('[data-testid="install-model"]').text()).toBe("Install model");
+    expect(wrapper.get('[data-testid="download-model"]').text()).toBe("Download model");
     expect(wrapper.get('[data-testid="recommend-only-footer"]').text()).toMatch(/recommend-only/i);
 
     await wrapper.get('[data-testid="locale-zh"]').trigger("click");
-    expect(wrapper.get('[data-testid="talk"]').text()).toBe("说话");
+    expect(wrapper.get('[data-testid="install-model"]').text()).toBe("安装模型");
+    expect(wrapper.get('[data-testid="download-model"]').text()).toBe("下载模型");
     expect(wrapper.text()).toContain("实时转写");
-    expect(wrapper.get('[data-testid="agent-status"]').text()).toContain("请说 Hey AskOrAct");
+    expect(wrapper.get('[data-testid="agent-status"]').text()).toContain("不可用");
     expect(wrapper.get('[data-testid="recommend-only-footer"]').text()).toContain("仅建议");
 
     await wrapper.get('[data-testid="locale-en"]').trigger("click");
-    expect(wrapper.get('[data-testid="talk"]').text()).toBe("Talk");
+    expect(wrapper.get('[data-testid="install-model"]').text()).toBe("Install model");
     expect(wrapper.text()).toContain("Live transcript");
   });
 
-  it("explains that Whisper capture needs the desktop runtime when Talk fails", async () => {
+  it("shows Install and Download when the Whisper model is missing", async () => {
     const wrapper = mountWithI18n(App);
-    await wrapper.get('[data-testid="talk"]').trigger("click");
+    await flushPromises();
 
-    expect(wrapper.text()).toContain(
-      "Local voice is available in the desktop app after the Whisper model is installed",
-    );
+    expect(wrapper.get('[data-testid="install-model"]').text()).toBe("Install model");
+    expect(wrapper.get('[data-testid="download-model"]').text()).toBe("Download model");
     expect(wrapper.text()).toContain("Voice unavailable");
+    expect(wrapper.text()).toContain("Not downloaded");
+    expect(wrapper.text()).toMatch(/prepare model files for the native desktop app/i);
   });
 
   it("shows a recapture recommendation when a camera quality cue asks for it", async () => {
@@ -144,6 +179,7 @@ describe("AskOrAct conversation workstation", () => {
         state: "installing_model",
         errorMessage: "",
         modelProgress: 37,
+        modelPhase: "downloading",
         agentStatus: "thinking",
         agentStatusLabel: "Thinking…",
       },
@@ -153,6 +189,31 @@ describe("AskOrAct conversation workstation", () => {
     expect(wrapper.text()).toContain("Downloading Whisper model");
     expect(wrapper.text()).toContain("37%");
     expect(wrapper.get('[data-testid="agent-status"]').text()).toBe("Thinking…");
+  });
+
+  it("offers Install and Download controls when the model is missing", async () => {
+    const wrapper = mountWithI18n(VoicePanel, {
+      props: {
+        state: "model_missing",
+        errorMessage: "",
+        agentStatus: "unavailable",
+        agentStatusLabel: "Unavailable",
+        modelInstalled: false,
+        modelDownloaded: false,
+        modelPhase: "missing",
+        browserCaptureLimited: true,
+      },
+    });
+
+    const install = wrapper.get('[data-testid="install-model"]');
+    const download = wrapper.get('[data-testid="download-model"]');
+    expect(install.text()).toBe("Install model");
+    expect(download.text()).toBe("Download model");
+    expect(wrapper.get('[data-testid="model-status"]').text()).toContain("Not downloaded");
+    await install.trigger("click");
+    await download.trigger("click");
+    expect(wrapper.emitted("install")).toHaveLength(1);
+    expect(wrapper.emitted("download")).toHaveLength(1);
   });
 
   it("keeps ready status as the wake prompt instead of a wake-listening flap", () => {
