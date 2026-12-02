@@ -8,9 +8,12 @@ import {
   downloadModelToStaging,
   installModelFromStaging,
   resolveModelStatus,
+  toModelError,
 } from "./whisper-model.mjs";
 
 const BASE = "/__askoract/whisper-model";
+/** Install waits for an in-flight download (retries + mirrors can take a while). */
+const INSTALL_WAIT_ITERATIONS = 2400;
 
 /**
  * @returns {import("vite").Plugin}
@@ -40,7 +43,7 @@ export function whisperModelVitePlugin() {
           }
 
           if (req.method === "POST" && url === `${BASE}/download`) {
-            // Fire-and-forget so the UI can poll /status for progress.
+            // Fire-and-forget so the UI can poll /status for progress and the real error.
             void downloadModelToStaging(() => {}).catch(() => {});
             sendJson(202, await resolveModelStatus());
             return;
@@ -52,7 +55,7 @@ export function whisperModelVitePlugin() {
               await downloadModelToStaging(() => {});
             }
             // Wait if a download is still running.
-            for (let i = 0; i < 600; i++) {
+            for (let i = 0; i < INSTALL_WAIT_ITERATIONS; i++) {
               const current = await resolveModelStatus();
               if (current.phase !== "downloading") {
                 break;
@@ -76,8 +79,14 @@ export function whisperModelVitePlugin() {
 
           sendJson(404, { error: "not_found" });
         } catch (err) {
-          const message = err instanceof Error ? err.message : "whisper_model_failed";
-          sendJson(500, { ...(await resolveModelStatus()), error: message, phase: "error" });
+          // Surface the stable error code + safe detail (never the generic wrapper).
+          const failure = toModelError(err, "whisper_model_failed");
+          sendJson(500, {
+            ...(await resolveModelStatus()),
+            phase: "error",
+            error: failure.code,
+            ...(failure.detail ? { errorDetail: failure.detail } : {}),
+          });
         }
       });
     },

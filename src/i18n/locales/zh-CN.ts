@@ -51,7 +51,7 @@ export const zhCN: MessageSchema = {
     whisperNeedsTauri:
       "本地 Whisper 采集需要 Tauri 桌面应用。可在支持 Web Speech 处使用唤醒词或「说话」。",
     browserPrepareNote:
-      "「安装」与「下载」会为原生桌面应用准备模型文件。完整本地语音仍需 Tauri（在 Windows 上从源码构建时还可能需要 libclang/Rust）。",
+      "「安装」与「下载」会为原生桌面应用准备模型文件。完整本地语音需要从 GitHub Releases / 下载页安装桌面安装包，或在开发时运行 ./commands。",
     fixAndRetry: "请先解决下方问题后再试。若采集未开始，草稿会保留。",
     installModel: "安装模型",
     installModelAria: "安装本地 Whisper 语音模型",
@@ -180,6 +180,24 @@ export const zhCN: MessageSchema = {
       "本地语音需在桌面应用中安装 Whisper 模型并允许麦克风访问后可用。",
     modelInstallFailed: "无法安装本地模型。请检查网络连接与可用磁盘空间。",
     modelDownloadFailed: "无法下载本地模型。请检查网络连接与可用磁盘空间。",
+    modelInstallFailedWhy: "无法安装本地模型：{reason}",
+    modelDownloadFailedWhy: "无法下载本地模型：{reason}",
+    modelReasonDetail: "详情：{detail}。",
+    modelReason: {
+      model_download_timeout: "连接超时。请检查网络或 VPN 后重试。",
+      model_download_network: "无法连接下载服务器。请检查网络、DNS 或 VPN 后重试。",
+      model_download_tls: "无法验证安全连接。请检查网络、代理或系统时间。",
+      model_download_http: "下载服务器返回错误。请几分钟后重试。",
+      model_integrity_check_failed: "下载的文件未通过校验（SHA-256），已丢弃。请重试下载。",
+      model_disk_full: "可用磁盘空间不足（模型约 74 MiB）。",
+      model_file_unavailable: "无法写入模型文件。请关闭占用该文件的程序并检查文件夹权限。",
+      model_download_busy: "另一个下载正在写入此文件。请等待其完成后重试。",
+      model_not_downloaded: "模型尚未下载。请先点击“下载模型”。",
+      model_install_failed: "无法将模型复制到应用数据文件夹。",
+      model_api_http: "本地预览服务返回错误。请确认 ./commands 正在运行。",
+      download_cancelled: "下载已取消。",
+      model_download_failed: "下载失败。请稍后重试。",
+    },
     modelReadyBrowserLimited:
       "模型文件已就绪。本地 Whisper 采集仍需 Tauri 桌面应用 — 浏览器预览无法运行 Whisper.cpp。",
     stopFailed: "无法干净地停止本地语音会话。",

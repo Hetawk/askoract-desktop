@@ -12,7 +12,8 @@ import UpdateNotice from "./components/UpdateNotice.vue";
 import VoicePanel from "./components/VoicePanel.vue";
 import WorkflowSidebar from "./components/WorkflowSidebar.vue";
 import { resolveWakePhrase } from "./config/wake";
-import { agentStatusLabel, validationReasonMessage } from "./i18n";
+import { agentStatusLabel, modelFailureMessage, validationReasonMessage } from "./i18n";
+import { parseModelFailure, WhisperModelError } from "./services/modelErrors";
 import {
   installLocalWhisperModel,
   startVoiceCapture,
@@ -25,6 +26,7 @@ import {
   getWhisperModelStatus,
   isBrowserVoiceCaptureLimited,
   type WhisperModelPhase,
+  type WhisperModelStatus,
 } from "./services/whisperModel";
 import { checkDemoApi, requestDemoFeedback } from "./services/feedback";
 import { validateTranscriptDraft } from "./services/transcriptValidation";
@@ -431,6 +433,15 @@ async function refreshModelStatus(opts: { syncVoiceState?: boolean } = {}) {
   }
   if (status.phase === "error") {
     modelInstallFailed.value = true;
+    if (!errorMessage.value) {
+      errorMessage.value = modelFailureMessage(t, activeModelJob ?? "download", {
+        code: status.error,
+        detail: status.errorDetail,
+      });
+    }
+  } else if (status.installed || status.downloaded) {
+    // A successful retry must leave the Error state.
+    modelInstallFailed.value = false;
   }
   if (opts.syncVoiceState) {
     if (status.installed) {
@@ -455,6 +466,56 @@ async function refreshModelStatus(opts: { syncVoiceState?: boolean } = {}) {
   return status;
 }
 
+/** Which model action the user started; the poll finishes "download" jobs itself. */
+let activeModelJob: "install" | "download" | null = null;
+
+/** Settle UI state after a model install/download, showing the real reason on failure. */
+function finishModelJob(kind: "install" | "download", status: WhisperModelStatus) {
+  stopModelPoll();
+  activeModelJob = null;
+  modelInstalled.value = status.installed;
+  modelDownloaded.value = status.downloaded;
+  const succeeded =
+    status.phase !== "error" && (kind === "install" ? status.installed : status.installed || status.downloaded);
+  if (succeeded) {
+    modelDownloadProgress.value = 100;
+    modelPhase.value = status.installed ? "installed" : "downloaded";
+    modelInstallFailed.value = false;
+    state.value = status.installed ? (browserCaptureLimited ? "unavailable" : "idle") : "model_missing";
+    errorMessage.value =
+      status.installed && browserCaptureLimited ? t("errors.modelReadyBrowserLimited") : "";
+  } else {
+    modelPhase.value = "error";
+    modelInstallFailed.value = true;
+    state.value = "model_missing";
+    errorMessage.value = modelFailureMessage(t, kind, {
+      code: status.error,
+      detail: status.errorDetail,
+    });
+  }
+  armWakeIfReady();
+}
+
+function modelFailureStatus(err: unknown): WhisperModelStatus {
+  // Tauri rejects with "code[:detail]"; a plain fetch failure means the local preview API is down.
+  const failure =
+    err instanceof WhisperModelError
+      ? { code: err.code, detail: err.detail }
+      : isTauri()
+        ? parseModelFailure(err)
+        : { code: "model_api_http", detail: undefined };
+  return {
+    phase: "error",
+    progress: null,
+    installed: false,
+    downloaded: false,
+    installedPath: "",
+    stagingPath: "",
+    error: failure.code,
+    errorDetail: failure.detail,
+  };
+}
+
 function stopModelPoll() {
   if (modelPollTimer !== undefined) {
     window.clearInterval(modelPollTimer);
@@ -468,6 +529,11 @@ function startModelPoll() {
     void (async () => {
       const status = await refreshModelStatus({ syncVoiceState: true });
       if (status.phase !== "downloading" && status.phase !== "installing") {
+        if (activeModelJob === "download") {
+          // Browser download is fire-and-forget; the poll reports success or the real error.
+          finishModelJob("download", status);
+          return;
+        }
         stopModelPoll();
         if (status.phase !== "error" && state.value === "installing_model") {
           state.value = status.installed
@@ -555,6 +621,7 @@ async function startListening(opts: { fromWake?: boolean } = {}) {
 }
 
 async function installModel() {
+  activeModelJob = "install";
   state.value = "installing_model";
   modelPhase.value = "installing";
   modelDownloadProgress.value = modelDownloaded.value ? 100 : 0;
@@ -568,36 +635,14 @@ async function installModel() {
       await downloadWhisperModel();
     }
     const status = await installLocalWhisperModel();
-    stopModelPoll();
-    modelDownloadProgress.value = 100;
-    modelInstalled.value = status.installed;
-    modelDownloaded.value = status.downloaded;
-    modelPhase.value = status.phase;
-    if (status.installed) {
-      if (browserCaptureLimited) {
-        state.value = "unavailable";
-        errorMessage.value = t("errors.modelReadyBrowserLimited");
-      } else {
-        state.value = "idle";
-        errorMessage.value = "";
-      }
-    } else {
-      state.value = "model_missing";
-      modelInstallFailed.value = true;
-      errorMessage.value = t("errors.modelInstallFailed");
-    }
-    armWakeIfReady();
-  } catch {
-    stopModelPoll();
-    state.value = "model_missing";
-    modelPhase.value = "error";
-    modelInstallFailed.value = true;
-    errorMessage.value = t("errors.modelInstallFailed");
-    armWakeIfReady();
+    finishModelJob("install", status);
+  } catch (err) {
+    finishModelJob("install", modelFailureStatus(err));
   }
 }
 
 async function downloadModel() {
+  activeModelJob = "download";
   state.value = "installing_model";
   modelPhase.value = "downloading";
   modelDownloadProgress.value = 0;
@@ -608,36 +653,17 @@ async function downloadModel() {
   try {
     await downloadWhisperModel();
     const status = await refreshModelStatus();
-    stopModelPoll();
-    modelDownloadProgress.value = 100;
-    if (status.downloaded || status.installed) {
-      modelPhase.value = status.installed ? "installed" : "downloaded";
-      state.value = status.installed
-        ? browserCaptureLimited
-          ? "unavailable"
-          : "idle"
-        : "model_missing";
-      if (status.installed && browserCaptureLimited) {
-        errorMessage.value = t("errors.modelReadyBrowserLimited");
-      }
-    } else {
-      modelPhase.value = "error";
-      modelInstallFailed.value = true;
-      state.value = "model_missing";
-      errorMessage.value = t("errors.modelDownloadFailed");
+    if (status.phase === "downloading") {
+      // Browser preview downloads in the background; the poll finishes the job.
+      return;
     }
-    armWakeIfReady();
-  } catch {
-    stopModelPoll();
-    state.value = "model_missing";
-    modelPhase.value = "error";
-    modelInstallFailed.value = true;
-    errorMessage.value = t("errors.modelDownloadFailed");
-    armWakeIfReady();
+    finishModelJob("download", status);
+  } catch (err) {
+    finishModelJob("download", modelFailureStatus(err));
   }
 }
-
 async function cancelModelDownload() {
+  activeModelJob = null;
   await cancelWhisperModelDownload();
   stopModelPoll();
   await refreshModelStatus();

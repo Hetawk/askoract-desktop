@@ -6,6 +6,7 @@ import {
   MIN_TRANSCRIPT_WORDS,
   type TranscriptValidationCode,
 } from "../services/transcriptValidation";
+import { isModelReasonCode } from "../services/modelErrors";
 import { en, type MessageSchema } from "./locales/en";
 import { zhCN } from "./locales/zh-CN";
 
@@ -140,4 +141,26 @@ export function cameraErrorMessage(
   code: CameraErrorCode,
 ): string {
   return t(`camera.errors.${code}`);
+}
+
+/**
+ * Localized "could not install/download" text with the real reason (stable
+ * error code + short safe detail such as `503 huggingface.co`).
+ */
+export function modelFailureMessage(
+  t: TranslateFn,
+  kind: "install" | "download",
+  failure?: { code?: string; detail?: string } | null,
+): string {
+  const generic = t(kind === "install" ? "errors.modelInstallFailed" : "errors.modelDownloadFailed");
+  if (!isModelReasonCode(failure?.code)) {
+    return generic;
+  }
+  const reason = t(`errors.modelReason.${failure.code}`);
+  const base = t(
+    kind === "install" ? "errors.modelInstallFailedWhy" : "errors.modelDownloadFailedWhy",
+    { reason },
+  );
+  const detail = failure.detail?.trim();
+  return detail ? `${base} ${t("errors.modelReasonDetail", { detail })}` : base;
 }

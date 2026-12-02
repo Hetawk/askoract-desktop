@@ -107,6 +107,88 @@ describe("AskOrAct conversation workstation", () => {
     expect(wrapper.text()).toMatch(/prepare model files for the native desktop app/i);
   });
 
+  it("shows the real reason when the model download fails, in English and Chinese", async () => {
+    whisperMocks.downloadWhisperModel.mockResolvedValue({});
+    whisperMocks.getWhisperModelStatus
+      .mockResolvedValueOnce({
+        phase: "missing",
+        progress: null,
+        installed: false,
+        downloaded: false,
+        installedPath: "",
+        stagingPath: "models/ggml-tiny.bin",
+      })
+      .mockResolvedValue({
+        phase: "error",
+        progress: null,
+        installed: false,
+        downloaded: false,
+        installedPath: "",
+        stagingPath: "models/ggml-tiny.bin",
+        error: "model_download_timeout",
+        errorDetail: "huggingface.co",
+      });
+    const wrapper = mountWithI18n(App);
+    await flushPromises();
+
+    await wrapper.get('[data-testid="download-model"]').trigger("click");
+    await flushPromises();
+
+    const alert = wrapper
+      .findAll('[role="alert"]')
+      .map((node) => node.text())
+      .join(" ");
+    expect(alert).toContain("could not be downloaded");
+    expect(alert).toContain("connection timed out");
+    expect(alert).toContain("huggingface.co");
+    expect(wrapper.get('[data-testid="model-status"]').text()).toContain("Error");
+    expect(wrapper.get('[data-testid="install-model"]').text()).toBe("Retry install");
+  });
+
+  it("leaves the Error state after a retry succeeds", async () => {
+    whisperMocks.installWhisperModel.mockResolvedValue({
+      phase: "installed",
+      progress: 100,
+      installed: true,
+      downloaded: true,
+      installedPath: "appdata",
+      stagingPath: "models/ggml-tiny.bin",
+    });
+    whisperMocks.downloadWhisperModel.mockResolvedValue({});
+    whisperMocks.getWhisperModelStatus
+      .mockResolvedValueOnce({
+        phase: "error",
+        progress: null,
+        installed: false,
+        downloaded: false,
+        installedPath: "",
+        stagingPath: "models/ggml-tiny.bin",
+        error: "model_download_http",
+        errorDetail: "503 huggingface.co",
+      })
+      .mockResolvedValue({
+        phase: "installed",
+        progress: 100,
+        installed: true,
+        downloaded: true,
+        installedPath: "appdata",
+        stagingPath: "models/ggml-tiny.bin",
+      });
+    const wrapper = mountWithI18n(App);
+    await flushPromises();
+    expect(wrapper.text()).toContain("503 huggingface.co");
+
+    await wrapper.get('[data-testid="install-model"]').trigger("click");
+    await flushPromises();
+
+    expect(wrapper.find('[data-testid="model-status"]').exists()).toBe(true);
+    expect(wrapper.get('[data-testid="model-status"]').text()).toContain("Installed");
+    expect(wrapper.text()).not.toContain("503 huggingface.co");
+    expect(wrapper.get('[data-testid="browser-voice-note"]').text()).toMatch(
+      /prepare model files for the native desktop app/i,
+    );
+  });
+
   it("shows a recapture recommendation when a camera quality cue asks for it", async () => {
     const wrapper = mountWithI18n(ReviewPanels, {
       props: {

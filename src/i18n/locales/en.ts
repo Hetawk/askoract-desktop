@@ -49,7 +49,7 @@ export const en = {
     whisperNeedsTauri:
       "Local Whisper capture needs the Tauri desktop app. Use wake phrase or Talk where Web Speech is available.",
     browserPrepareNote:
-      "Install and Download prepare model files for the native desktop app. Full local voice still needs Tauri (and libclang/Rust on Windows if building from source).",
+      "Install and Download prepare model files for the native desktop app. Full local voice needs the packaged desktop app (GitHub Releases / Download page) or ./commands in dev.",
     fixAndRetry: "Fix the issue below, then try again. Your draft is kept if capture did not start.",
     installModel: "Install model",
     installModelAria: "Install the local Whisper speech model",
@@ -186,6 +186,29 @@ export const en = {
       "The local model could not be installed. Check your network connection and available disk space.",
     modelDownloadFailed:
       "The local model could not be downloaded. Check your network connection and available disk space.",
+    modelInstallFailedWhy: "The local model could not be installed: {reason}",
+    modelDownloadFailedWhy: "The local model could not be downloaded: {reason}",
+    modelReasonDetail: "Details: {detail}.",
+    modelReason: {
+      model_download_timeout: "the connection timed out. Check your network or VPN, then retry.",
+      model_download_network:
+        "the download server could not be reached. Check your network, DNS, or VPN, then retry.",
+      model_download_tls:
+        "a secure connection could not be verified. Check your network, proxy, or system clock.",
+      model_download_http: "the download server returned an error. Retry in a few minutes.",
+      model_integrity_check_failed:
+        "the downloaded file failed the checksum (SHA-256) check and was discarded. Retry the download.",
+      model_disk_full: "there is not enough free disk space (the model is about 74 MiB).",
+      model_file_unavailable:
+        "the model file could not be written. Close other apps using it and check folder permissions.",
+      model_download_busy:
+        "another download is already writing this file. Wait for it to finish, then retry.",
+      model_not_downloaded: "the model has not been downloaded yet. Use Download model first.",
+      model_install_failed: "the model could not be copied into the app data folder.",
+      model_api_http: "the local preview service returned an error. Make sure ./commands is running.",
+      download_cancelled: "the download was cancelled.",
+      model_download_failed: "the download failed. Please retry shortly.",
+    },
     modelReadyBrowserLimited:
       "Model files are ready on disk. Local Whisper capture still needs the Tauri desktop app — browser preview cannot run Whisper.cpp.",
     stopFailed: "The local voice session could not be stopped cleanly.",

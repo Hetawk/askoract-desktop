@@ -1,5 +1,6 @@
 import { invoke, isTauri } from "@tauri-apps/api/core";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
+import { parseModelFailure, WhisperModelError } from "./modelErrors";
 
 export type WhisperModelPhase =
   | "missing"
@@ -17,8 +18,18 @@ export type WhisperModelStatus = {
   installedPath: string;
   stagingPath: string;
   error?: string;
+  errorDetail?: string;
   runtimeNote?: string;
 };
+
+async function invokeModelInstall(): Promise<void> {
+  try {
+    await invoke("install_local_whisper_model");
+  } catch (err) {
+    const { code, detail } = parseModelFailure(err);
+    throw new WhisperModelError(code, detail);
+  }
+}
 
 const BROWSER_API = "/__askoract/whisper-model";
 
@@ -39,13 +50,25 @@ async function browserJson(
     ...init,
     headers: { Accept: "application/json", ...(init?.headers ?? {}) },
   });
-  const body = (await response.json()) as WhisperModelStatus;
+  let body: WhisperModelStatus;
+  try {
+    body = (await response.json()) as WhisperModelStatus;
+  } catch {
+    // Non-JSON error page (proxy / dev-server crash): still report the HTTP status.
+    return {
+      ...MISSING_STATUS,
+      phase: "error",
+      error: "model_api_http",
+      errorDetail: String(response.status),
+    };
+  }
   if (!response.ok && response.status !== 202) {
     return {
       ...MISSING_STATUS,
       ...body,
       phase: "error",
-      error: body.error || `http_${response.status}`,
+      error: body.error || "model_api_http",
+      errorDetail: body.error ? body.errorDetail : String(response.status),
     };
   }
   return body;
@@ -93,7 +116,7 @@ export async function getWhisperModelStatus(): Promise<WhisperModelStatus> {
 export async function downloadWhisperModel(): Promise<WhisperModelStatus> {
   if (isTauri()) {
     // Tauri install downloads + verifies into the final app-data path.
-    await invoke("install_local_whisper_model");
+    await invokeModelInstall();
     return getWhisperModelStatus();
   }
   return browserJson("/download", { method: "POST" });
@@ -101,7 +124,7 @@ export async function downloadWhisperModel(): Promise<WhisperModelStatus> {
 
 export async function installWhisperModel(): Promise<WhisperModelStatus> {
   if (isTauri()) {
-    await invoke("install_local_whisper_model");
+    await invokeModelInstall();
     return getWhisperModelStatus();
   }
   return browserJson("/install", { method: "POST" });
