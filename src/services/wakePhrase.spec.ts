@@ -25,6 +25,24 @@ describe("wake phrase matching", () => {
     expect(transcriptContainsWakePhrase("hello there", DEFAULT_WAKE_PHRASE)).toBe(false);
   });
 
+  it("accepts the exact ggml-tiny mishearings from a live session", () => {
+    expect(transcriptContainsWakePhrase("Hey, ox odds", DEFAULT_WAKE_PHRASE)).toBe(true);
+    expect(transcriptContainsWakePhrase("He acts art.", DEFAULT_WAKE_PHRASE)).toBe(true);
+    expect(transcriptContainsWakePhrase("hey ask a rat", DEFAULT_WAKE_PHRASE)).toBe(true);
+  });
+
+  it("does not wake on ordinary conversation or silence phantoms", () => {
+    for (const heard of [
+      "Thank you.",
+      "See you next time.",
+      "He acts in the play.",
+      "Hey, how are you doing today?",
+      "Hey doctor, please review this.",
+    ]) {
+      expect(transcriptContainsWakePhrase(heard, DEFAULT_WAKE_PHRASE)).toBe(false);
+    }
+  });
+
   it("reports speech API availability without throwing", () => {
     expect(["available", "unsupported"]).toContain(wakeSpeechAvailability());
   });

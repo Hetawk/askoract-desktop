@@ -226,6 +226,20 @@ app open until installation finishes. Browser/Vite preview can prepare files but
 cannot run Whisper.cpp — local capture still needs the Tauri desktop app (and
 libclang/Rust on Windows when building from source).
 
+**Voice modes.** The Voice card has a **Wake phrase** / **Direct talk** switch
+(saved per user). *Wake phrase* is hands-free: the app waits for "Hey AskOrAct"
+and shows a short "Heard …" hint when speech was heard but did not match.
+*Direct talk* is push-to-talk: **Talk** starts an active turn immediately,
+**Stop** (or `Esc`) ends it, and no idle wake decoding runs. Interim words
+appear in the Live transcript while you speak. Native logging is quiet by
+default; set `ASKORACT_WHISPER_VERBOSE=1` to see full whisper.cpp output and the
+heard text in `[voice]` log lines.
+
+Accuracy note: `ggml-tiny` is fast but weak on the coined word "AskOrAct"; the
+wake decode is primed with a glossary prompt and a phonetic matcher
+(`src-tauri/src/voice/filter.rs`). A larger model such as `ggml-base` is the
+next accuracy step if tiny is still not enough; it is not offered yet.
+
 CLI helper (same paths): `node scripts/whisper-model.mjs status|download|install`.
 
 On macOS, the verified model is kept at

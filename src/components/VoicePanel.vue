@@ -2,8 +2,13 @@
 import { computed } from "vue";
 import { useI18n } from "vue-i18n";
 import type { AgentUiStatus } from "../types/agentStatus";
-import type { VoiceSessionState, WakeEngineKind } from "../types/voice";
+import type { VoiceMode, VoiceSessionState, WakeEngineKind } from "../types/voice";
 import type { WhisperModelPhase } from "../services/whisperModel";
+
+export type HeardHint = {
+  kind: "wake_miss" | "no_speech";
+  text: string;
+};
 
 export type VoiceDiagnosticsView = {
   micPermission: PermissionState | "unsupported";
@@ -37,6 +42,8 @@ const props = withDefaults(
     wakeEngine?: WakeEngineKind;
     wakeState?: string;
     diagnostics?: VoiceDiagnosticsView | null;
+    voiceMode?: VoiceMode;
+    heardHint?: HeardHint | null;
   }>(),
   {
     assistantSpeaking: false,
@@ -55,6 +62,8 @@ const props = withDefaults(
     wakeEngine: "unavailable",
     wakeState: "stopped",
     diagnostics: null,
+    voiceMode: "wake",
+    heardHint: null,
   },
 );
 
@@ -68,6 +77,7 @@ const emit = defineEmits<{
   openSettings: [target: "camera" | "microphone"];
   refreshDiagnostics: [];
   retryCamera: [];
+  setMode: [mode: VoiceMode];
 }>();
 
 const { t } = useI18n();
@@ -157,7 +167,91 @@ function barStyle(index: number) {
   };
 }
 
+const modeLocked = computed(
+  () =>
+    props.inputLocked ||
+    props.state === "listening" ||
+    props.state === "requesting" ||
+    props.state === "transcribing",
+);
+
+const MODES: VoiceMode[] = ["wake", "direct"];
+
+function selectMode(mode: VoiceMode) {
+  if (!modeLocked.value && mode !== props.voiceMode) {
+    emit("setMode", mode);
+  }
+}
+
+function onModeKeydown(event: KeyboardEvent) {
+  const step =
+    event.key === "ArrowRight" || event.key === "ArrowDown"
+      ? 1
+      : event.key === "ArrowLeft" || event.key === "ArrowUp"
+        ? -1
+        : 0;
+  if (step === 0) {
+    return;
+  }
+  event.preventDefault();
+  const next = MODES[(MODES.indexOf(props.voiceMode) + step + MODES.length) % MODES.length];
+  selectMode(next);
+  const group = (event.currentTarget as HTMLElement | null)?.parentElement;
+  const target = group?.querySelector<HTMLElement>(`[data-mode="${next}"]`);
+  target?.focus();
+}
+
+const phraseLabel = computed(() => props.wakePhrase.trim() || "Hey AskOrAct");
+
+/** One clear line: is the app waiting for the wake phrase, or transcribing right now? */
+const voiceStatusLine = computed<{ tone: "waiting" | "listening" | "processing"; text: string } | null>(
+  () => {
+    if (props.agentStatus === "unavailable" || needsModelAction.value || modelBusy.value) {
+      return null;
+    }
+    if (props.state === "listening" || props.state === "requesting") {
+      return { tone: "listening", text: t("voice.stateListening") };
+    }
+    if (props.state === "transcribing") {
+      return { tone: "processing", text: t("voice.stateProcessing") };
+    }
+    if (props.state !== "idle" || props.agentStatus !== "ready" || props.wakeState === "paused") {
+      return null;
+    }
+    return {
+      tone: "waiting",
+      text:
+        props.voiceMode === "direct"
+          ? t("voice.stateDirectReady")
+          : t("voice.stateWaiting", { phrase: phraseLabel.value }),
+    };
+  },
+);
+
+const heardHintText = computed(() => {
+  const hint = props.heardHint;
+  if (!hint) {
+    return "";
+  }
+  if (hint.kind === "wake_miss") {
+    return t("voice.heardHint", { text: hint.text, phrase: phraseLabel.value });
+  }
+  return props.voiceMode === "direct"
+    ? t("voice.noSpeechDirect")
+    : t("voice.noSpeechWake", { phrase: phraseLabel.value });
+});
+
+const talkLabel = computed(() => {
+  if (props.state === "transcribing") {
+    return t("voice.endingTurn");
+  }
+  return props.voiceMode === "direct" ? t("voice.stop") : t("voice.endTurn");
+});
+
 const wakeHintText = computed(() => {
+  if (props.voiceMode === "direct" && props.agentStatus !== "unavailable") {
+    return t("voice.wakeDirectActive");
+  }
   if (props.nativeApp) {
     if (props.wakeState === "unavailable" || props.agentStatus === "unavailable") {
       return t("voice.wakeMicUnavailable");
@@ -235,8 +329,45 @@ const wakeEngineLabel = computed(() => {
         data-testid="agent-status"
         :title="agentStatusLabel"
       >
+        <span
+          v-if="agentStatus === 'listening'"
+          class="mr-1 inline-block h-1.5 w-1.5 rounded-full bg-rose-600 motion-safe:animate-pulse"
+          aria-hidden="true"
+        ></span>
         {{ agentStatusLabel }}
       </span>
+    </div>
+
+    <div
+      class="mb-1.5 grid grid-cols-2 gap-0.5 rounded-full border border-slate-200 bg-slate-100 p-0.5 short:mb-1"
+      role="radiogroup"
+      :aria-label="t('voice.modeAria')"
+      data-testid="voice-mode-toggle"
+    >
+      <button
+        v-for="mode in MODES"
+        :key="mode"
+        type="button"
+        role="radio"
+        class="min-h-8 min-w-0 truncate rounded-full px-2 text-[0.72rem] font-bold transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-cyan-800 disabled:cursor-not-allowed disabled:opacity-60"
+        :class="
+          voiceMode === mode
+            ? 'bg-cyan-900 text-white shadow-sm'
+            : 'text-slate-600 hover:bg-white hover:text-slate-900'
+        "
+        :aria-checked="voiceMode === mode"
+        :tabindex="voiceMode === mode ? 0 : -1"
+        :disabled="modeLocked"
+        :data-mode="mode"
+        :data-testid="`voice-mode-${mode}`"
+        :title="
+          mode === 'wake' ? t('voice.modeWakeHint', { phrase: phraseLabel }) : t('voice.modeDirectHint')
+        "
+        @click="selectMode(mode)"
+        @keydown="onModeKeydown"
+      >
+        {{ mode === "wake" ? t("voice.modeWake") : t("voice.modeDirect") }}
+      </button>
     </div>
 
     <div
@@ -267,6 +398,52 @@ const wakeEngineLabel = computed(() => {
         :style="barStyle(bar)"
         aria-hidden="true"
       ></span>
+    </div>
+
+    <div class="mb-1.5 min-h-5 short:mb-1" data-testid="voice-feedback-line">
+      <p
+        v-if="voiceStatusLine"
+        class="m-0 flex min-w-0 items-center gap-1.5 text-[0.72rem] font-semibold leading-5"
+        :class="
+          voiceStatusLine.tone === 'listening'
+            ? 'text-rose-700'
+            : voiceStatusLine.tone === 'processing'
+              ? 'text-cyan-800'
+              : 'text-slate-600'
+        "
+        role="status"
+        aria-live="polite"
+        data-testid="voice-state-line"
+      >
+        <span
+          class="h-1.5 w-1.5 shrink-0 rounded-full"
+          :class="
+            voiceStatusLine.tone === 'listening'
+              ? 'bg-rose-600 motion-safe:animate-pulse'
+              : voiceStatusLine.tone === 'processing'
+                ? 'bg-cyan-700 motion-safe:animate-pulse'
+                : 'bg-emerald-600'
+          "
+          aria-hidden="true"
+        ></span>
+        <span class="min-w-0 truncate">{{ voiceStatusLine.text }}</span>
+      </p>
+      <Transition
+        enter-active-class="transition-opacity duration-200"
+        leave-active-class="transition-opacity duration-700"
+        enter-from-class="opacity-0"
+        leave-to-class="opacity-0"
+      >
+        <p
+          v-if="heardHint && heardHintText"
+          class="m-0 mt-0.5 line-clamp-2 break-words text-[0.68rem] leading-4 text-slate-500"
+          role="status"
+          aria-live="polite"
+          data-testid="heard-hint"
+        >
+          {{ heardHintText }}
+        </p>
+      </Transition>
     </div>
 
     <div
@@ -389,7 +566,7 @@ const wakeEngineLabel = computed(() => {
       data-testid="end-turn"
       @click="$emit('stop')"
     >
-      {{ state === "transcribing" ? t("voice.endingTurn") : t("voice.endTurn") }}
+      {{ talkLabel }}
     </button>
     <button
       v-else-if="browserCaptureLimited"

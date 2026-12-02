@@ -2,6 +2,7 @@ import { invoke, isTauri } from "@tauri-apps/api/core";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 import type {
   AudioDiagnostics,
+  VoiceHeardEvent,
   VoiceLevelUpdate,
   VoiceUpdate,
 } from "../types/voice";
@@ -29,6 +30,17 @@ export async function subscribeToVoiceLevels(
   }
 
   return listen<VoiceLevelUpdate>("voice-level", (event) => onLevel(event.payload));
+}
+
+/** Speech heard while waiting for the wake phrase that did not match it. */
+export async function subscribeToVoiceHeard(
+  onHeard: (event: VoiceHeardEvent) => void,
+): Promise<UnlistenFn | undefined> {
+  if (!isTauri()) {
+    return undefined;
+  }
+
+  return listen<VoiceHeardEvent>("voice-heard", (event) => onHeard(event.payload));
 }
 
 export async function startVoiceCapture(): Promise<void> {

@@ -65,3 +65,29 @@ export function validateTranscriptDraft(raw: string): TranscriptValidationResult
 
   return { ok: true, normalized };
 }
+
+/** Longest "Heard …" hint shown while waiting for the wake phrase (characters). */
+export const MAX_HEARD_HINT_CHARS = 72;
+
+/**
+ * Sanitize decoded-but-not-woken speech for the short "Heard …" hint. Drops
+ * silence phantoms ("Thank you."), control characters and near-empty text, then
+ * caps the length. Returns "" when nothing should be shown.
+ */
+export function sanitizeHeardHint(raw: string): string {
+  const printable = Array.from(stripTranscriptNoise(raw))
+    .map((char) => (char.charCodeAt(0) < 32 || char.charCodeAt(0) === 127 ? " " : char))
+    .join("");
+  const collapsed = printable.replace(/\s+/g, " ").trim();
+  if (!collapsed || NOISE_PATTERNS.some((pattern) => pattern.test(collapsed))) {
+    return "";
+  }
+  if ((collapsed.match(/[\p{L}\p{N}]/gu) ?? []).length < 2) {
+    return "";
+  }
+  const chars = Array.from(collapsed);
+  if (chars.length <= MAX_HEARD_HINT_CHARS) {
+    return collapsed;
+  }
+  return `${chars.slice(0, MAX_HEARD_HINT_CHARS - 1).join("").trimEnd()}…`;
+}

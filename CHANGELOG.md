@@ -5,6 +5,23 @@ matching `## X.Y.Z` section here: the release workflow copies it into the GitHub
 Release and the in-app update notice (`latest.json`). Keep entries in plain
 language.
 
+## Unreleased
+
+- **"Hey AskOrAct" is recognized much more reliably.** The local speech model is
+  now primed with the wake word, and the matcher understands how the small
+  model mishears it ("Hey, ox odds", "He acts art"). Saying "Hey AskOrAct, what
+  should we ask next?" in one breath keeps the question.
+- **You can always see what the mic hears.** Your words appear in the Live
+  transcript while you speak. While waiting for the wake phrase, anything heard
+  that did not match shows a short, fading "Heard …" hint, and an empty turn
+  says "No speech heard".
+- **Choose how a turn starts.** A Wake phrase / Direct talk switch in the Voice
+  card: Direct talk is push-to-talk (Talk starts listening immediately, Stop
+  ends it) and keeps the idle microphone off. English and Chinese.
+- **Quiet rooms stay quiet.** Idle noise no longer makes the speech model
+  repeatedly "hear" phantom phrases such as "Thank you.", which also stops the
+  terminal flood. Set `ASKORACT_WHISPER_VERBOSE=1` for full engine logs.
+
 ## 0.1.4
 
 - **Voice model Install and Download now work on restricted networks.** If the

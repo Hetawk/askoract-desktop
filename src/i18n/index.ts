@@ -1,6 +1,7 @@
 import { createI18n } from "vue-i18n";
 import type { AgentUiStatus } from "../types/agentStatus";
 import type { CameraQualityLevel, CameraSessionState } from "../types/camera";
+import type { VoiceMode } from "../types/voice";
 import {
   MIN_TRANSCRIPT_CHARS,
   MIN_TRANSCRIPT_WORDS,
@@ -81,6 +82,7 @@ export function agentStatusLabel(
   t: TranslateFn,
   status: AgentUiStatus,
   wakePhrase: string,
+  voiceMode: VoiceMode = "wake",
 ): string {
   switch (status) {
     case "listening":
@@ -92,6 +94,9 @@ export function agentStatusLabel(
     case "unavailable":
       return t("agent.unavailable");
     default:
+      if (voiceMode === "direct") {
+        return t("agent.pressTalk");
+      }
       return t("agent.sayWake", { phrase: wakePhrase.trim() || "Hey AskOrAct" });
   }
 }

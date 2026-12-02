@@ -2,7 +2,7 @@
 import { computed, nextTick, ref, watch } from "vue";
 import { useI18n } from "vue-i18n";
 import type { AgentUiStatus } from "../types/agentStatus";
-import type { TranscriptEntry, VoiceSessionState } from "../types/voice";
+import type { TranscriptEntry, VoiceMode, VoiceSessionState } from "../types/voice";
 
 const props = withDefaults(
   defineProps<{
@@ -19,6 +19,9 @@ const props = withDefaults(
     assistantSpeaking?: boolean;
     inputLocked?: boolean;
     wakePhrase?: string;
+    /** Interim text for the chunk currently being spoken (not yet final). */
+    partialText?: string;
+    voiceMode?: VoiceMode;
   }>(),
   {
     agentStatus: "ready",
@@ -32,6 +35,8 @@ const props = withDefaults(
     assistantSpeaking: false,
     inputLocked: false,
     wakePhrase: "Hey AskOrAct",
+    partialText: "",
+    voiceMode: "wake",
   },
 );
 
@@ -45,9 +50,22 @@ watch(
       return;
     }
     await nextTick();
-    if (transcriptLog.value) {
-      transcriptLog.value.scrollTop = transcriptLog.value.scrollHeight;
-    }
+    scrollLogToEnd();
+  },
+);
+
+function scrollLogToEnd() {
+  if (transcriptLog.value) {
+    transcriptLog.value.scrollTop = transcriptLog.value.scrollHeight;
+  }
+}
+
+// Keep the newest words in view while the user is still talking.
+watch(
+  () => [props.partialText, props.entries.length] as const,
+  async () => {
+    await nextTick();
+    scrollLogToEnd();
   },
 );
 
@@ -125,11 +143,11 @@ const statusTone = computed(() => {
       data-testid="transcript-log"
     >
       <p
-        v-if="entries.length === 0 && !draftText"
+        v-if="entries.length === 0 && !draftText && !partialText && agentStatus !== 'listening'"
         class="m-0 my-auto self-center py-6 text-center text-base font-medium leading-7 text-slate-500 sm:max-w-md sm:text-lg"
         data-testid="transcript-empty"
       >
-        {{ t("transcript.empty", { phrase: wakePhrase }) }}
+        {{ voiceMode === "direct" ? t("transcript.emptyDirect") : t("transcript.empty", { phrase: wakePhrase }) }}
       </p>
       <article
         v-for="entry in entries"
@@ -141,13 +159,38 @@ const statusTone = computed(() => {
           {{ entry.text }}
         </p>
       </article>
-      <p
-        v-if="agentStatus === 'listening'"
-        class="m-0 flex items-center gap-2 text-xs font-medium text-rose-700"
+      <article
+        v-if="partialText"
+        class="rounded-lg border border-dashed border-rose-200 bg-white/80 px-3 py-2.5 sm:px-3.5"
+        data-testid="transcript-partial"
       >
-        <span class="h-2 w-2 animate-pulse rounded-full bg-rose-600" aria-hidden="true"></span>
-        {{ t("transcript.listeningHint") }}
-      </p>
+        <p class="mb-0.5 flex items-center gap-1.5 text-xs font-bold text-cyan-900">
+          {{ t("transcript.you") }}
+          <span class="rounded bg-rose-50 px-1.5 py-px text-[0.62rem] font-semibold uppercase tracking-wide text-rose-700">
+            {{ t("transcript.liveTag") }}
+          </span>
+        </p>
+        <p class="m-0 whitespace-pre-wrap break-words text-base italic leading-7 text-slate-600 sm:text-lg">
+          {{ partialText }}
+        </p>
+      </article>
+      <div
+        v-if="agentStatus === 'listening'"
+        class="flex flex-wrap items-center gap-x-2 gap-y-0.5 rounded-lg border border-rose-100 bg-rose-50/70 px-2.5 py-1.5 text-xs text-rose-800"
+        :class="entries.length === 0 && !partialText ? 'my-auto self-center sm:max-w-md sm:flex-col sm:py-5 sm:text-center sm:text-base' : ''"
+        data-testid="listening-banner"
+      >
+        <span class="inline-flex items-center gap-1.5 font-bold">
+          <span class="relative flex h-2.5 w-2.5" aria-hidden="true">
+            <span class="absolute inline-flex h-full w-full rounded-full bg-rose-500 opacity-60 motion-safe:animate-ping"></span>
+            <span class="relative inline-flex h-2.5 w-2.5 rounded-full bg-rose-600"></span>
+          </span>
+          {{ t("agent.listening") }}
+        </span>
+        <span class="font-medium">
+          {{ entries.length === 0 && !partialText ? t("transcript.speakNow") : t("transcript.listeningHint") }}
+        </span>
+      </div>
       <p
         v-else-if="agentStatus === 'thinking' && state === 'transcribing'"
         class="m-0 text-xs font-medium text-cyan-800"

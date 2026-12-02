@@ -83,6 +83,12 @@ struct VoiceLevelEvent {
 
 #[derive(Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
+struct VoiceHeardEvent {
+    text: String,
+}
+
+#[derive(Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
 struct VoiceUpdate {
     state: &'static str,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -95,6 +101,8 @@ struct VoiceUpdate {
     wake_triggered: Option<bool>,
     #[serde(skip_serializing_if = "Option::is_none")]
     turn_ended: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    partial: Option<bool>,
 }
 
 impl VoiceUpdate {
@@ -106,6 +114,7 @@ impl VoiceUpdate {
             progress: None,
             wake_triggered: None,
             turn_ended: None,
+            partial: None,
         }
     }
 
@@ -117,6 +126,7 @@ impl VoiceUpdate {
             progress: Some(progress),
             wake_triggered: None,
             turn_ended: None,
+            partial: None,
         }
     }
 
@@ -128,6 +138,21 @@ impl VoiceUpdate {
             progress: None,
             wake_triggered: None,
             turn_ended: None,
+            partial: None,
+        }
+    }
+
+    /// Interim text for the chunk still being spoken; replaced by the next
+    /// partial and superseded by the final `transcript` for that chunk.
+    fn partial_transcript(text: String) -> Self {
+        Self {
+            state: "listening",
+            text: Some(text),
+            error_code: None,
+            progress: None,
+            wake_triggered: None,
+            turn_ended: None,
+            partial: Some(true),
         }
     }
 
@@ -139,6 +164,7 @@ impl VoiceUpdate {
             progress: None,
             wake_triggered: Some(true),
             turn_ended: None,
+            partial: None,
         }
     }
 
@@ -150,6 +176,7 @@ impl VoiceUpdate {
             progress: None,
             wake_triggered: None,
             turn_ended: Some(true),
+            partial: None,
         }
     }
 
@@ -161,6 +188,7 @@ impl VoiceUpdate {
             progress: None,
             wake_triggered: None,
             turn_ended: None,
+            partial: None,
         }
     }
 }
@@ -253,6 +281,13 @@ fn spawn_worker(
             if let Ok(mut status) = wake_status_slot.lock() {
                 *status = "stopped".to_owned();
             }
+            // Tell the UI the mic is no longer open (e.g. Direct talk after a turn).
+            let device = device_slot
+                .lock()
+                .ok()
+                .and_then(|d| d.clone())
+                .unwrap_or_default();
+            let _ = emit_level(&app, 0, false, &device, "stopped", None);
             let _ = emit_update(&app, VoiceUpdate::state("idle"));
         }
     });
@@ -506,6 +541,17 @@ pub(super) fn emit_state(app: &AppHandle, state: &'static str) -> Result<(), &'s
 
 pub(super) fn emit_transcript(app: &AppHandle, text: String) -> Result<(), &'static str> {
     emit_update(app, VoiceUpdate::transcript(text))
+}
+
+pub(super) fn emit_partial(app: &AppHandle, text: String) -> Result<(), &'static str> {
+    emit_update(app, VoiceUpdate::partial_transcript(text))
+}
+
+/// Wake-listening feedback: speech was decoded but was not the wake phrase.
+/// `text` is already phantom-filtered, sanitized and length-capped.
+pub(super) fn emit_heard(app: &AppHandle, text: String) -> Result<(), &'static str> {
+    app.emit("voice-heard", VoiceHeardEvent { text })
+        .map_err(|_| "event_delivery_failed")
 }
 
 pub(super) fn emit_wake_triggered(

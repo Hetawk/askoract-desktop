@@ -2,7 +2,12 @@
 
 import { describe, expect, it } from "vitest";
 import { createAppI18n, validationReasonMessage } from "../i18n";
-import { stripTranscriptNoise, validateTranscriptDraft } from "./transcriptValidation";
+import {
+  MAX_HEARD_HINT_CHARS,
+  sanitizeHeardHint,
+  stripTranscriptNoise,
+  validateTranscriptDraft,
+} from "./transcriptValidation";
 
 describe("validateTranscriptDraft", () => {
   it("rejects empty input", () => {
@@ -59,5 +64,26 @@ describe("validateTranscriptDraft", () => {
     expect(validationReasonMessage(en.global.t, "empty")).toMatch(/Speak a short turn/i);
     const zh = createAppI18n("zh-CN");
     expect(validationReasonMessage(zh.global.t, "empty")).toContain("一小段");
+  });
+});
+
+describe("sanitizeHeardHint", () => {
+  it("hides silence phantoms so the hint never shows 'Thank you.'", () => {
+    for (const phantom of ["Thank you.", "[BLANK_AUDIO]", "you", "Thanks for watching.", " . ", "x", ""]) {
+      expect(sanitizeHeardHint(phantom)).toBe("");
+    }
+  });
+
+  it("keeps what was actually heard, collapsed and printable", () => {
+    expect(sanitizeHeardHint("  Hey,\n ox\todds  ")).toBe("Hey, ox odds");
+    expect(sanitizeHeardHint("He acts art.")).toBe("He acts art.");
+    expect(sanitizeHeardHint("你好 世界")).toBe("你好 世界");
+  });
+
+  it("caps long text with an ellipsis", () => {
+    const long = Array.from({ length: 60 }, (_, i) => `word${i}`).join(" ");
+    const hint = sanitizeHeardHint(long);
+    expect(Array.from(hint).length).toBeLessThanOrEqual(MAX_HEARD_HINT_CHARS);
+    expect(hint.endsWith("…")).toBe(true);
   });
 });

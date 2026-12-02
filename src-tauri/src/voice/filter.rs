@@ -1,8 +1,16 @@
-const MIN_SPEECH_RMS: f32 = 0.0085;
+const MIN_SPEECH_RMS: f32 = 0.011;
 const MAX_SPEECH_RMS: f32 = 0.038;
-const MIN_SPEECH_PEAK: f32 = 0.016;
+const MIN_SPEECH_PEAK: f32 = 0.022;
 const MIN_NOISE_FLOOR: f32 = 0.0015;
 const MAX_NOISE_FLOOR: f32 = 0.015;
+/// Speech must stay above threshold for this many consecutive ~100 ms frames
+/// before it counts. Clicks, keyboard taps and door thumps are shorter.
+const MIN_ONSET_FRAMES: usize = 3;
+/// Upper bound for the threshold learned from false triggers, so real speech
+/// can always cross it.
+const MAX_LEARNED_THRESHOLD: f32 = 0.024;
+/// Per-frame decay of the learned threshold (~0.7 after 10 s of 100 ms frames).
+const LEARNED_DECAY: f32 = 0.9965;
 
 pub fn frame_rms(samples: &[f32]) -> f32 {
     if samples.is_empty() {
@@ -38,21 +46,30 @@ pub fn rms_to_meter_level(rms: f32) -> u8 {
 #[derive(Debug, Clone)]
 pub struct VadGate {
     noise_floor: f32,
+    /// Extra threshold learned from decodes that produced no real speech.
+    learned_threshold: f32,
     hangover_frames: usize,
     remaining_hangover: usize,
+    consecutive_voiced: usize,
+    last_voiced: bool,
 }
 
 impl VadGate {
     pub fn new(hangover_frames: usize) -> Self {
         Self {
             noise_floor: 0.0025,
+            learned_threshold: 0.0,
             hangover_frames,
             remaining_hangover: 0,
+            consecutive_voiced: 0,
+            last_voiced: false,
         }
     }
 
     pub fn speech_threshold(&self) -> f32 {
-        (self.noise_floor * 2.8).clamp(MIN_SPEECH_RMS, MAX_SPEECH_RMS)
+        (self.noise_floor * 3.2)
+            .clamp(MIN_SPEECH_RMS, MAX_SPEECH_RMS)
+            .max(self.learned_threshold)
     }
 
     #[allow(dead_code)]
@@ -60,18 +77,53 @@ impl VadGate {
         self.noise_floor
     }
 
+    /// Whether the most recent frame was itself above threshold (not just
+    /// carried by hangover). Used to count real voiced frames per segment.
+    pub fn last_frame_voiced(&self) -> bool {
+        self.last_voiced
+    }
+
+    /// A decode of a gated segment produced nothing real (silence phantom such
+    /// as "Thank you."). Raise the bar slightly toward that segment's loudness
+    /// so the same ambient noise stops re-triggering Whisper. The boost is
+    /// capped and decays on its own, so normal speech always gets through.
+    pub fn note_false_trigger(&mut self, segment_rms: f32) {
+        if !segment_rms.is_finite() || segment_rms <= 0.0 {
+            return;
+        }
+        let target = (segment_rms * 1.25).clamp(MIN_SPEECH_RMS, MAX_LEARNED_THRESHOLD);
+        self.learned_threshold = self.learned_threshold.max(target);
+    }
+
     /// Inspect one short frame (typically ~100ms) and return whether speech is
-    /// considered active (including trailing hangover frames).
+    /// considered active (including trailing hangover frames). Speech only
+    /// becomes active after [`MIN_ONSET_FRAMES`] consecutive voiced frames.
     pub fn observe(&mut self, samples: &[f32]) -> (bool, f32, u8) {
         let rms = frame_rms(samples);
         let peak = frame_peak(samples);
         let level = rms_to_meter_level(rms);
         let threshold = self.speech_threshold();
 
-        if rms >= threshold && peak >= MIN_SPEECH_PEAK {
-            self.remaining_hangover = self.hangover_frames;
-            return (true, rms, level);
+        self.learned_threshold *= LEARNED_DECAY;
+        if self.learned_threshold < MIN_SPEECH_RMS {
+            self.learned_threshold = 0.0;
         }
+
+        let voiced = rms >= threshold && peak >= MIN_SPEECH_PEAK;
+        self.last_voiced = voiced;
+
+        if voiced {
+            self.consecutive_voiced += 1;
+            let continuing = self.remaining_hangover > 0;
+            if continuing || self.consecutive_voiced >= MIN_ONSET_FRAMES {
+                self.remaining_hangover = self.hangover_frames;
+                return (true, rms, level);
+            }
+            // Still confirming onset: not speech yet.
+            return (false, rms, level);
+        }
+
+        self.consecutive_voiced = 0;
 
         if self.remaining_hangover > 0 {
             self.remaining_hangover -= 1;
@@ -90,14 +142,31 @@ impl VadGate {
 
     pub fn reset_hangover(&mut self) {
         self.remaining_hangover = 0;
+        self.consecutive_voiced = 0;
     }
+}
+
+/// Minimum number of genuinely voiced ~100 ms frames a wake segment needs
+/// before Whisper is asked to decode it ("Hey AskOrAct" is ~1 s).
+pub const WAKE_MIN_VOICED_FRAMES: usize = 4;
+
+/// Gate for idle wake decoding: tiny noise bursts never reach Whisper.
+pub fn wake_segment_worth_decoding(voiced_frames: usize, segment_samples: usize, min_samples: usize) -> bool {
+    voiced_frames >= WAKE_MIN_VOICED_FRAMES && segment_samples >= min_samples
 }
 
 const KNOWN_HALLUCINATIONS: &[&str] = &[
     "you",
     "thank you",
     "thank you very much",
+    "thank you so much",
+    "thank you thank you",
     "thanks",
+    "i m sorry",
+    "see you in the next video",
+    "we ll be right back",
+    "so",
+    "the end",
     "thanks for watching",
     "thank you for watching",
     "thank you for listening",
@@ -317,7 +386,9 @@ fn levenshtein(a: &str, b: &str) -> usize {
     prev[b_chars.len()]
 }
 
-const GREETING_TOKENS: &[&str] = &["hey", "hi", "ok", "okay", "a", "eh", "hay", "ey", "ay"];
+const GREETING_TOKENS: &[&str] = &[
+    "hey", "hi", "ok", "okay", "a", "eh", "hay", "ey", "ay", "he", "hei", "hello",
+];
 
 const WAKE_TARGET_VARIANTS: &[&str] = &[
     "askoract",
@@ -347,11 +418,96 @@ const WAKE_TARGET_VARIANTS: &[&str] = &[
     "askoret",
 ];
 
-fn is_wake_target_joined(joined: &str) -> bool {
-    if WAKE_TARGET_VARIANTS.contains(&joined) {
-        return true;
+/// Greetings Whisper-tiny reliably produces for "Hey". These need a strong
+/// target match before they count (a bare "he"/"a" is common in conversation).
+const WEAK_GREETING_TOKENS: &[&str] = &["he", "a", "eh", "ey", "ay"];
+
+/// Consonant skeleton of "askoract" (vowels dropped, voiced/unvoiced and
+/// c/k/x sounds folded together, repeats collapsed).
+const WAKE_TARGET_SKELETON: &str = "skrkt";
+
+/// Skeletons of mishearings that sound alike but sit too far from the target
+/// for edit distance alone. Observed from `ggml-tiny` on "Hey AskOrAct":
+/// "ox odds" -> `ksts`, "acts art" -> `ktsrt`, "ax or act" -> `ksrkt`.
+const WAKE_ALIAS_SKELETONS: &[&str] = &["ksts", "ktsrt", "ksrkt", "ktsrkt"];
+
+/// Reduce text to a rough consonant skeleton so that "ask or act",
+/// "acts art", "ox odds" and "ask a rat" can be compared by sound rather than
+/// by spelling. Not a general phonetic algorithm: tuned for the wake word.
+fn phonetic_skeleton(text: &str) -> String {
+    let mut s: String = text
+        .chars()
+        .filter(|c| c.is_ascii_alphabetic())
+        .map(|c| c.to_ascii_lowercase())
+        .collect();
+    for (from, to) in [("ck", "k"), ("ph", "f"), ("qu", "k"), ("x", "ks")] {
+        s = s.replace(from, to);
     }
-    (6..=12).contains(&joined.len()) && levenshtein(joined, "askoract") <= 2
+    let mut out = String::with_capacity(s.len());
+    let mut last: Option<char> = None;
+    for ch in s.chars() {
+        let mapped = match ch {
+            'a' | 'e' | 'i' | 'o' | 'u' | 'y' | 'w' | 'h' => {
+                last = None;
+                continue;
+            }
+            'c' | 'q' | 'g' => 'k',
+            'd' => 't',
+            'b' => 'p',
+            'z' => 's',
+            'v' => 'f',
+            other => other,
+        };
+        if last != Some(mapped) {
+            out.push(mapped);
+            last = Some(mapped);
+        }
+    }
+    out
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+enum WakeMatch {
+    /// Known spelling variant, or identical consonant skeleton.
+    Exact,
+    /// Known sound-alike skeleton (e.g. "ox odds").
+    Alias,
+    /// Within a small edit distance; only trusted after a strong greeting.
+    Near,
+}
+
+/// Score how well `joined` (one to four concatenated words) sounds like
+/// "askoract". `None` means "not the wake word".
+fn score_wake_target(joined: &str) -> Option<WakeMatch> {
+    if joined.len() < 6 || joined.len() > 16 {
+        return None;
+    }
+    if joined == "askoract" || WAKE_TARGET_VARIANTS.contains(&joined) {
+        return Some(WakeMatch::Exact);
+    }
+    let skeleton = phonetic_skeleton(joined);
+    if skeleton == WAKE_TARGET_SKELETON {
+        return Some(WakeMatch::Exact);
+    }
+    if WAKE_ALIAS_SKELETONS.contains(&skeleton.as_str()) {
+        return Some(WakeMatch::Alias);
+    }
+    if joined.len() <= 12 && levenshtein(joined, "askoract") <= 2 {
+        return Some(WakeMatch::Near);
+    }
+    // "AskOrAct" starts with a vowel sound; this keeps "scarecrow"/"screech"
+    // from matching on the skeleton alone.
+    let starts_with_vowel = joined
+        .chars()
+        .next()
+        .is_some_and(|c| matches!(c, 'a' | 'e' | 'i' | 'o' | 'u'));
+    if starts_with_vowel
+        && skeleton.len() >= 4
+        && levenshtein(&skeleton, WAKE_TARGET_SKELETON) <= 1
+    {
+        return Some(WakeMatch::Near);
+    }
+    None
 }
 
 fn clean_trailing_after_wake(raw_after: &str) -> String {
@@ -397,23 +553,38 @@ pub fn match_wake_phrase(raw: &str, custom_phrase: Option<&str>) -> Option<Strin
     }
 
     for i in 0..spans.len() {
-        if GREETING_TOKENS.contains(&spans[i].norm.as_str()) {
+        let greeting = spans[i].norm.as_str();
+        if GREETING_TOKENS.contains(&greeting) {
+            let weak = WEAK_GREETING_TOKENS.contains(&greeting);
             let target_start = if i + 1 < spans.len() && spans[i + 1].norm == "there" {
                 i + 2
             } else {
                 i + 1
             };
-            for len in [3_usize, 2, 1] {
-                if target_start + len <= spans.len() {
-                    let joined: String = spans[target_start..target_start + len]
-                        .iter()
-                        .map(|s| s.norm.as_str())
-                        .collect();
-                    if is_wake_target_joined(&joined) {
-                        let end_byte = spans[target_start + len - 1].end_byte;
-                        return Some(clean_trailing_after_wake(&collapsed[end_byte..]));
-                    }
+            // Best (strongest, then shortest) candidate of 1..=4 words so the
+            // first word of a follow-on command is not swallowed.
+            let mut best: Option<(WakeMatch, usize)> = None;
+            for len in 1_usize..=4 {
+                if target_start + len > spans.len() {
+                    break;
                 }
+                let joined: String = spans[target_start..target_start + len]
+                    .iter()
+                    .map(|s| s.norm.as_str())
+                    .collect();
+                let Some(score) = score_wake_target(&joined) else {
+                    continue;
+                };
+                if weak && score == WakeMatch::Near {
+                    continue;
+                }
+                if best.is_none_or(|(prev, _)| score < prev) {
+                    best = Some((score, len));
+                }
+            }
+            if let Some((_, len)) = best {
+                let end_byte = spans[target_start + len - 1].end_byte;
+                return Some(clean_trailing_after_wake(&collapsed[end_byte..]));
             }
         }
 
@@ -428,6 +599,39 @@ pub fn match_wake_phrase(raw: &str, custom_phrase: Option<&str>) -> Option<Strin
     }
 
     None
+}
+
+/// Longest "Heard …" hint shown in the UI, in characters.
+pub const MAX_HEARD_HINT_CHARS: usize = 72;
+
+/// Sanitize a decoded-but-not-woken transcript for the on-screen "Heard …"
+/// hint: drops silence phantoms ("Thank you."), control characters and
+/// anything with fewer than two letters/digits, collapses whitespace and caps
+/// the length. `None` means "show nothing".
+pub fn sanitize_heard_hint(raw: &str) -> Option<String> {
+    let cleaned = clean_whisper_text(raw)?;
+    let printable: String = cleaned
+        .chars()
+        .map(|c| if c.is_control() { ' ' } else { c })
+        .collect();
+    let collapsed = printable.split_whitespace().collect::<Vec<_>>().join(" ");
+    if collapsed.chars().filter(|c| c.is_alphanumeric()).count() < 2 {
+        return None;
+    }
+    if collapsed.chars().count() <= MAX_HEARD_HINT_CHARS {
+        return Some(collapsed);
+    }
+    let mut capped: String = collapsed.chars().take(MAX_HEARD_HINT_CHARS - 1).collect();
+    capped.truncate(capped.trim_end().len());
+    capped.push('…');
+    Some(capped)
+}
+
+/// Whisper sometimes parrots its `initial_prompt` on near-silence. A transcript
+/// that is exactly the prompt (ignoring case/punctuation) is never real speech.
+pub fn is_prompt_echo(raw: &str, prompt: &str) -> bool {
+    let heard = normalize_alnum_words(raw);
+    !heard.is_empty() && heard == normalize_alnum_words(prompt)
 }
 
 #[cfg(test)]
@@ -458,6 +662,9 @@ mod tests {
         let speech: Vec<f32> = (0..1600)
             .map(|i| 0.05 * ((i as f32 * 0.22).sin()))
             .collect();
+        // Onset needs consecutive voiced frames, then speech turns active.
+        assert!(!vad.observe(&speech).0);
+        assert!(!vad.observe(&speech).0);
         let (active, _, level) = vad.observe(&speech);
         assert!(active);
         assert!(level > 20);
@@ -467,6 +674,75 @@ mod tests {
         assert!(vad.observe(&quiet).0);
         assert!(vad.observe(&quiet).0);
         assert!(!vad.observe(&quiet).0);
+    }
+
+    fn tone(amplitude: f32) -> Vec<f32> {
+        (0..1600)
+            .map(|i| amplitude * ((i as f32 * 0.22).sin()))
+            .collect()
+    }
+
+    #[test]
+    fn vad_gate_never_activates_on_idle_room_noise() {
+        let mut vad = VadGate::new(4);
+        // Typical quiet-room hiss plus the occasional faint rustle.
+        let hiss = tone(0.006);
+        let rustle = tone(0.014);
+        for tick in 0..200 {
+            let frame = if tick % 17 == 0 { &rustle } else { &hiss };
+            assert!(!vad.observe(frame).0, "tick {tick} must stay silent");
+        }
+    }
+
+    #[test]
+    fn vad_gate_rejects_short_bursts_like_taps_and_clicks() {
+        let mut vad = VadGate::new(4);
+        let hiss = tone(0.004);
+        let click = tone(0.2);
+        for _ in 0..10 {
+            vad.observe(&hiss);
+        }
+        // One or two loud frames are not speech.
+        assert!(!vad.observe(&click).0);
+        assert!(!vad.observe(&click).0);
+        assert!(!vad.observe(&hiss).0);
+        // And the onset counter restarts after a quiet frame.
+        assert!(!vad.observe(&click).0);
+        assert!(!vad.observe(&click).0);
+        assert!(!vad.observe(&hiss).0);
+    }
+
+    #[test]
+    fn vad_gate_learns_from_false_triggers_but_never_blocks_real_speech() {
+        let mut vad = VadGate::new(4);
+        let base = vad.speech_threshold();
+        let ambient = tone(0.03);
+        assert!(vad.clone().observe(&ambient).1 >= base);
+        // Whisper decoded this segment and found only a silence phantom.
+        vad.note_false_trigger(frame_rms(&ambient));
+        assert!(vad.speech_threshold() > base);
+        assert!(vad.speech_threshold() <= MAX_LEARNED_THRESHOLD);
+        for tick in 0..6 {
+            assert!(
+                !vad.observe(&ambient).0,
+                "same ambient level no longer triggers (tick {tick})"
+            );
+        }
+
+        // Clearly louder conversational speech still passes.
+        let speech = tone(0.12);
+        vad.observe(&speech);
+        vad.observe(&speech);
+        assert!(vad.observe(&speech).0);
+    }
+
+    #[test]
+    fn wake_decode_requires_enough_voiced_frames() {
+        let min = 7_200;
+        assert!(!wake_segment_worth_decoding(0, 16_000, min));
+        assert!(!wake_segment_worth_decoding(WAKE_MIN_VOICED_FRAMES - 1, 16_000, min));
+        assert!(!wake_segment_worth_decoding(WAKE_MIN_VOICED_FRAMES, 3_000, min));
+        assert!(wake_segment_worth_decoding(WAKE_MIN_VOICED_FRAMES, 16_000, min));
     }
 
     #[test]
@@ -502,6 +778,122 @@ mod tests {
         assert_eq!(match_wake_phrase("Should we ask or act now?", None), None);
         assert_eq!(match_wake_phrase("Hey doctor please review this.", None), None);
         assert_eq!(match_wake_phrase("Thank you.", None), None);
+    }
+
+    #[test]
+    fn matches_real_ggml_tiny_mishearings_from_the_live_log() {
+        // Exact transcripts Whisper ggml-tiny produced for "Hey AskOrAct".
+        assert_eq!(match_wake_phrase("Hey, ox odds", None), Some(String::new()));
+        assert_eq!(match_wake_phrase("He acts art.", None), Some(String::new()));
+        assert_eq!(match_wake_phrase(" Hey, ox odds", None), Some(String::new()));
+    }
+
+    #[test]
+    fn matches_other_plausible_tiny_mishearings() {
+        for heard in [
+            "hey ask or act",
+            "Hey askoract",
+            "Hey acts art",
+            "hey ask a rat",
+            "Hey, ask or act.",
+            "hey oscar act",
+            "hi ask or act",
+            "okay ask or act",
+            "hey ax or act",
+            "Hey ask her act",
+            "hay askoract",
+        ] {
+            assert_eq!(
+                match_wake_phrase(heard, None),
+                Some(String::new()),
+                "should wake on {heard:?}"
+            );
+        }
+        assert_eq!(match_wake_phrase("ask or act", None), None, "bare phrase without greeting stays off");
+    }
+
+    #[test]
+    fn single_breath_command_strips_wake_phrase_and_keeps_the_rest() {
+        assert_eq!(
+            match_wake_phrase("Hey AskOrAct, what should we ask next?", None),
+            Some("what should we ask next?".to_owned())
+        );
+        assert_eq!(
+            match_wake_phrase("Hey, ox odds, what should we ask next?", None),
+            Some("what should we ask next?".to_owned())
+        );
+        assert_eq!(
+            match_wake_phrase("He acts art. Summarize the referral question.", None),
+            Some("Summarize the referral question.".to_owned())
+        );
+        // The first word of the command must not be swallowed into the wake word.
+        assert_eq!(
+            match_wake_phrase("Hey ask or act what should we check", None),
+            Some("what should we check".to_owned())
+        );
+        // A phantom after the wake phrase is dropped, not turned into the turn.
+        assert_eq!(
+            match_wake_phrase("Hey AskOrAct. Thank you.", None),
+            Some(String::new())
+        );
+    }
+
+    #[test]
+    fn wake_matcher_rejects_normal_conversation_and_phantoms() {
+        for heard in [
+            "Thank you.",
+            "Thank you very much.",
+            "See you next time.",
+            "See you later!",
+            "Thanks for watching.",
+            "He acts in the play.",
+            "He said he would ask me later.",
+            "Hey, how are you doing today?",
+            "Hey doctor, please review this.",
+            "Hey, ask me anything.",
+            "Hey, scarecrow",
+            "I want to act on that.",
+            "Should we ask or act now?",
+            "He acts as the chair.",
+            "A cat sat on the mat.",
+            "",
+            "   ",
+        ] {
+            assert_eq!(match_wake_phrase(heard, None), None, "must not wake on {heard:?}");
+        }
+    }
+
+    #[test]
+    fn phonetic_skeleton_folds_sound_alikes() {
+        assert_eq!(phonetic_skeleton("askoract"), "skrkt");
+        assert_eq!(phonetic_skeleton("askarat"), "skrt");
+        assert_eq!(phonetic_skeleton("oxodds"), "ksts");
+        assert_eq!(phonetic_skeleton("actsart"), "ktsrt");
+        assert_eq!(phonetic_skeleton("oscaract"), "skrkt");
+    }
+
+    #[test]
+    fn heard_hint_hides_phantoms_and_caps_length() {
+        assert_eq!(sanitize_heard_hint("Thank you."), None);
+        assert_eq!(sanitize_heard_hint("[BLANK_AUDIO]"), None);
+        assert_eq!(sanitize_heard_hint(" . "), None);
+        assert_eq!(sanitize_heard_hint("x"), None);
+        assert_eq!(
+            sanitize_heard_hint("  Hey,\n ox\todds  "),
+            Some("Hey, ox odds".to_owned())
+        );
+        let long = (0..60).map(|i| format!("word{i}")).collect::<Vec<_>>().join(" ");
+        let hint = sanitize_heard_hint(&long).expect("long speech still hints");
+        assert!(hint.chars().count() <= MAX_HEARD_HINT_CHARS);
+        assert!(hint.ends_with('…'));
+    }
+
+    #[test]
+    fn prompt_echo_is_detected_ignoring_case_and_punctuation() {
+        assert!(is_prompt_echo("Glossary: AskOrAct.", "Glossary: AskOrAct."));
+        assert!(is_prompt_echo(" glossary, askoract ", "Glossary: AskOrAct."));
+        assert!(!is_prompt_echo("Hey AskOrAct", "Glossary: AskOrAct."));
+        assert!(!is_prompt_echo("", "Glossary: AskOrAct."));
     }
 
     #[test]

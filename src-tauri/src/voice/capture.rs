@@ -17,9 +17,12 @@ use whisper_rs::{FullParams, SamplingStrategy, WhisperContext, WhisperContextPar
 use zeroize::Zeroizing;
 
 use super::{
-    AudioProbe, WorkerControl, emit_level, emit_state, emit_transcript, emit_turn_ended,
-    emit_wake_triggered,
-    filter::{VadGate, clean_whisper_text, match_wake_phrase, rms_to_meter_level},
+    AudioProbe, WorkerControl, emit_heard, emit_level, emit_partial, emit_state, emit_transcript,
+    emit_turn_ended, emit_wake_triggered,
+    filter::{
+        VadGate, clean_whisper_text, is_prompt_echo, match_wake_phrase, rms_to_meter_level,
+        sanitize_heard_hint, wake_segment_worth_decoding,
+    },
 };
 
 pub const MODE_WAKE: u8 = 0;
@@ -28,19 +31,191 @@ pub const MODE_TURN: u8 = 1;
 const SAMPLE_RATE: u32 = 16_000;
 const MAX_QUEUED_SECONDS: usize = 30;
 const TICK_MS: u64 = 100;
-const PRE_ROLL_MS: usize = 350;
+const PRE_ROLL_MS: usize = 500;
 const WAKE_HANGOVER_FRAMES: usize = 4;
 const WAKE_SILENCE_CHUNKS: usize = 3;
 const WAKE_MIN_MS: usize = 450;
-const WAKE_MAX_MS: usize = 2_200;
+/// Long enough for a single-breath "Hey AskOrAct, what should we ask next?".
+const WAKE_MAX_MS: usize = 3_200;
 const WAKE_OVERLAP_MS: usize = 550;
+/// After a decode that produced only silence phantoms, skip further wake
+/// decodes for this long so idle noise cannot spin Whisper.
+const WAKE_PHANTOM_HOLD_MS: u64 = 1_500;
 const TURN_CHUNK_SILENCE_CHUNKS: usize = 6;
 const TURN_MIN_CHUNK_MS: usize = 450;
 const TURN_MAX_CHUNK_MS: usize = 5_000;
 const TURN_AUTO_END_SILENCE_MS: u64 = 2_400;
 const TURN_IDLE_TIMEOUT_MS: u64 = 10_000;
+/// Interim (partial) decode cadence while the user keeps talking in a turn.
+const PARTIAL_MIN_MS: usize = 900;
+const PARTIAL_GROWTH_MS: usize = 600;
+const PARTIAL_INTERVAL_MS: u64 = 1_200;
+
+/// Whisper biases toward the prompt's vocabulary. "AskOrAct" is a coined
+/// brand name that `ggml-tiny` otherwise hears as "ox odds" / "acts art".
+///
+/// Measured on `ggml-tiny` with 20 synthesized single-breath probes: the
+/// obvious `"Hey AskOrAct. AskOrAct."` makes Whisper treat the wake words as
+/// already transcribed and drop them from "Hey AskOrAct, what should we ask
+/// next?" (12/20 woke). A vocabulary-style prompt that is not a prefix of the
+/// utterance kept the brand spelling and woke 20/20.
+pub const WAKE_PROMPT_DEFAULT: &str = "Glossary: AskOrAct.";
+pub const TURN_PROMPT: &str = "AskOrAct clinical assistant.";
+const MAX_PROMPT_CHARS: usize = 96;
+const MAX_PROMPT_TOKENS: usize = 64;
 
 type AudioBuffer = Arc<Mutex<Zeroizing<Vec<f32>>>>;
+
+/// Per-decode Whisper settings. Kept as plain data so the prompt and the
+/// silence-hallucination guards are unit-testable without a model.
+#[derive(Debug, Clone, PartialEq)]
+pub struct DecodeSettings {
+    pub initial_prompt: String,
+    /// `Some("en")` for wake decoding; `None` auto-detects for turns.
+    pub language: Option<&'static str>,
+    pub single_segment: bool,
+    /// Higher = more willing to drop a segment as "no speech".
+    pub no_speech_thold: f32,
+    pub suppress_blank: bool,
+    pub suppress_nst: bool,
+}
+
+/// Strip NULs/control characters and cap the length so a custom wake phrase
+/// can never break prompt tokenization.
+pub fn sanitize_prompt(text: &str) -> String {
+    let cleaned: String = text
+        .chars()
+        .map(|c| if c.is_control() { ' ' } else { c })
+        .collect();
+    let collapsed = cleaned.split_whitespace().collect::<Vec<_>>().join(" ");
+    collapsed.chars().take(MAX_PROMPT_CHARS).collect()
+}
+
+/// Wake-mode prompt: a glossary entry for the configured wake phrase.
+pub fn wake_initial_prompt(wake_phrase: Option<&str>) -> String {
+    let phrase = wake_phrase.map(sanitize_prompt).filter(|p| !p.is_empty());
+    match phrase {
+        Some(p) if !p.eq_ignore_ascii_case("hey askoract") => {
+            sanitize_prompt(&format!("Glossary: {p}."))
+        }
+        _ => WAKE_PROMPT_DEFAULT.to_owned(),
+    }
+}
+
+pub fn wake_decode_settings(wake_phrase: Option<&str>) -> DecodeSettings {
+    DecodeSettings {
+        initial_prompt: wake_initial_prompt(wake_phrase),
+        language: Some("en"),
+        single_segment: true,
+        no_speech_thold: 0.5,
+        suppress_blank: true,
+        suppress_nst: true,
+    }
+}
+
+pub fn turn_decode_settings() -> DecodeSettings {
+    DecodeSettings {
+        initial_prompt: TURN_PROMPT.to_owned(),
+        language: None,
+        single_segment: false,
+        no_speech_thold: 0.6,
+        suppress_blank: true,
+        suppress_nst: true,
+    }
+}
+
+/// Prompt tokens cached per worker. `set_initial_prompt` in whisper-rs leaks a
+/// `CString` on every call; passing pre-tokenized prompt tokens is the same
+/// thing to whisper.cpp (it tokenizes `initial_prompt` the same way) without
+/// that per-decode leak.
+#[derive(Default)]
+struct PromptCache {
+    text: String,
+    tokens: Vec<i32>,
+}
+
+impl PromptCache {
+    fn tokens_for(&mut self, context: &WhisperContext, prompt: &str) -> &[i32] {
+        if self.text != prompt {
+            self.tokens = context.tokenize(prompt, MAX_PROMPT_TOKENS).unwrap_or_default();
+            self.text = prompt.to_owned();
+        }
+        &self.tokens
+    }
+}
+
+/// Decoder for the idle wake window (English, prompt = wake phrase).
+#[derive(Default)]
+struct WakeDecoder {
+    cache: PromptCache,
+}
+
+impl WakeDecoder {
+    /// Returns `(raw_text, prompt)`; the prompt lets callers reject echoes.
+    fn decode(
+        &mut self,
+        context: &WhisperContext,
+        pcm: &[f32],
+        wake_phrase: Option<&str>,
+    ) -> Result<(String, String), &'static str> {
+        let settings = wake_decode_settings(wake_phrase);
+        let tokens = self.cache.tokens_for(context, &settings.initial_prompt);
+        let raw = transcribe_with_options(context, pcm, &settings, tokens)?;
+        Ok((raw, settings.initial_prompt))
+    }
+}
+
+/// Decoder for an active turn (auto language, prompt = product context).
+struct TurnDecoder {
+    settings: DecodeSettings,
+    cache: PromptCache,
+}
+
+impl TurnDecoder {
+    fn new() -> Self {
+        Self {
+            settings: turn_decode_settings(),
+            cache: PromptCache::default(),
+        }
+    }
+
+    /// Decode and drop silence phantoms plus parroted prompts.
+    fn decode_clean(
+        &mut self,
+        context: &WhisperContext,
+        pcm: &[f32],
+    ) -> Result<Option<String>, &'static str> {
+        let tokens = self.cache.tokens_for(context, &self.settings.initial_prompt);
+        let raw = transcribe_with_options(context, pcm, &self.settings, tokens)?;
+        if is_prompt_echo(&raw, &self.settings.initial_prompt) {
+            return Ok(None);
+        }
+        Ok(clean_whisper_text(&raw))
+    }
+}
+
+fn whisper_verbose() -> bool {
+    std::env::var("ASKORACT_WHISPER_VERBOSE").is_ok_and(|v| v == "1")
+}
+
+/// whisper.cpp/ggml print hundreds of lines per decode to stderr. Route them
+/// into whisper-rs' (disabled) logging hooks unless verbose output is asked for.
+fn init_whisper_logging() {
+    static ONCE: std::sync::Once = std::sync::Once::new();
+    ONCE.call_once(|| {
+        if !whisper_verbose() {
+            whisper_rs::install_logging_hooks();
+        }
+    });
+}
+
+/// Concise one-line voice events. Transcript text is only printed when
+/// `ASKORACT_WHISPER_VERBOSE=1` so spoken content never lands in normal logs.
+macro_rules! voice_log {
+    ($($arg:tt)*) => {
+        eprintln!("[voice] {}", format_args!($($arg)*))
+    };
+}
 
 pub fn probe_default_input_device() -> AudioProbe {
     let host = cpal::default_host();
@@ -101,11 +276,15 @@ pub fn run_voice_worker(
         return Err("microphone_configuration_invalid");
     }
 
+    init_whisper_logging();
     let context = WhisperContext::new_with_params(
         model_path.to_string_lossy().as_ref(),
         WhisperContextParameters::default(),
     )
     .map_err(|_| "model_load_failed")?;
+    let mut wake_decoder = WakeDecoder::default();
+    let mut turn_decoder = TurnDecoder::new();
+    voice_log!("worker started mode={}", if initial_mode == MODE_TURN { "turn" } else { "wake" });
 
     let max_queued_samples = sample_rate as usize * MAX_QUEUED_SECONDS;
     let audio_buffer = Arc::new(Mutex::new(Zeroizing::new(Vec::with_capacity(
@@ -149,10 +328,17 @@ pub fn run_voice_worker(
     let mut wake_segment = Zeroizing::new(Vec::<f32>::new());
     let mut wake_had_speech = false;
     let mut wake_silence_ticks: usize = 0;
+    let mut wake_voiced_frames: usize = 0;
+    let mut wake_rms_sum: f32 = 0.0;
+    let mut wake_hold_until = Instant::now();
+    let partial_min_samples = (sample_rate as usize * PARTIAL_MIN_MS / 1_000).max(1);
+    let partial_growth_samples = (sample_rate as usize * PARTIAL_GROWTH_MS / 1_000).max(1);
 
     let mut turn_segment = Zeroizing::new(Vec::<f32>::new());
     let mut turn_segment_has_speech = false;
     let mut turn_silence_ticks: usize = 0;
+    let mut last_partial_at = Instant::now();
+    let mut last_partial_len: usize = 0;
     let mut turn_started_at = Instant::now();
     let mut last_speech_at: Option<Instant> = None;
     let mut heard_any_turn_speech = false;
@@ -181,7 +367,7 @@ pub fn run_voice_worker(
             Zeroizing::new(std::mem::take(&mut **buffered))
         };
 
-        let (speech_active, _rms, level) = if tick_samples.is_empty() {
+        let (speech_active, tick_rms, level) = if tick_samples.is_empty() {
             (false, 0.0, 0)
         } else {
             vad.observe(&tick_samples)
@@ -195,10 +381,14 @@ pub fn run_voice_worker(
             wake_segment.clear();
             wake_had_speech = false;
             wake_silence_ticks = 0;
+            wake_voiced_frames = 0;
+            wake_rms_sum = 0.0;
             turn_segment.clear();
             turn_segment.extend(pre_roll.iter().copied());
             turn_segment_has_speech = speech_active;
             turn_silence_ticks = 0;
+            last_partial_at = Instant::now();
+            last_partial_len = 0;
             turn_started_at = Instant::now();
             last_speech_at = speech_active.then(Instant::now);
             heard_any_turn_speech = speech_active;
@@ -209,6 +399,7 @@ pub fn run_voice_worker(
             finish_turn(
                 app,
                 &context,
+                &mut turn_decoder,
                 &mut turn_segment,
                 turn_segment_has_speech,
                 turn_min_samples,
@@ -268,6 +459,10 @@ pub fn run_voice_worker(
                 wake_segment.extend_from_slice(&tick_samples);
                 wake_had_speech = true;
                 wake_silence_ticks = 0;
+                if vad.last_frame_voiced() {
+                    wake_voiced_frames += 1;
+                    wake_rms_sum += tick_rms;
+                }
             } else if wake_had_speech {
                 wake_silence_ticks += 1;
                 if wake_silence_ticks <= 2 {
@@ -282,6 +477,8 @@ pub fn run_voice_worker(
 
             if hit_pause || hit_max {
                 let segment = Zeroizing::new(std::mem::take(&mut *wake_segment));
+                let voiced_frames = std::mem::take(&mut wake_voiced_frames);
+                let rms_sum = std::mem::take(&mut wake_rms_sum);
                 wake_had_speech = false;
                 wake_silence_ticks = 0;
 
@@ -292,37 +489,75 @@ pub fn run_voice_worker(
                     }
                 }
 
-                let pcm = Zeroizing::new(resample_linear(&segment, sample_rate, SAMPLE_RATE));
-                let raw_text = transcribe_with_options(&context, &pcm, Some("en"), true)?;
-                let phrase = control
-                    .wake_phrase
-                    .lock()
-                    .ok()
-                    .map(|p| p.clone())
-                    .filter(|p| !p.trim().is_empty());
+                // Idle-noise guard: only decode segments with enough genuinely
+                // voiced frames, and not while cooling down after a phantom.
+                let held = Instant::now() < wake_hold_until;
+                if !held && wake_segment_worth_decoding(voiced_frames, segment.len(), wake_min_samples)
+                {
+                    let pcm = Zeroizing::new(resample_linear(&segment, sample_rate, SAMPLE_RATE));
+                    let phrase = control
+                        .wake_phrase
+                        .lock()
+                        .ok()
+                        .map(|p| p.clone())
+                        .filter(|p| !p.trim().is_empty());
+                    let (raw_text, prompt) =
+                        wake_decoder.decode(&context, &pcm, phrase.as_deref())?;
+                    let echo = is_prompt_echo(&raw_text, &prompt);
+                    let matched = if echo {
+                        None
+                    } else {
+                        match_wake_phrase(&raw_text, phrase.as_deref())
+                    };
+                    let verbose = whisper_verbose();
 
-                if let Some(trailing) = match_wake_phrase(&raw_text, phrase.as_deref()) {
-                    pre_roll.clear();
-                    vad.reset_hangover();
-                    control.mode.store(MODE_TURN, Ordering::Release);
-                    current_mode = MODE_TURN;
-                    last_reported_wake_state = "active_turn";
-                    set_wake_status(wake_status_slot, "active_turn");
-                    turn_segment.clear();
-                    turn_segment_has_speech = false;
-                    turn_silence_ticks = 0;
-                    turn_started_at = Instant::now();
-                    last_speech_at = Some(Instant::now());
-                    heard_any_turn_speech = !trailing.is_empty();
-                    emit_wake_triggered(
-                        app,
-                        if trailing.is_empty() {
-                            None
+                    if let Some(trailing) = matched {
+                        if verbose {
+                            voice_log!("wake heard={raw_text:?} matched=true trailing_chars={}", trailing.chars().count());
                         } else {
-                            Some(trailing)
-                        },
-                    )?;
-                    continue;
+                            voice_log!("wake matched=true trailing_chars={}", trailing.chars().count());
+                        }
+                        pre_roll.clear();
+                        vad.reset_hangover();
+                        control.mode.store(MODE_TURN, Ordering::Release);
+                        current_mode = MODE_TURN;
+                        last_reported_wake_state = "active_turn";
+                        set_wake_status(wake_status_slot, "active_turn");
+                        turn_segment.clear();
+                        turn_segment_has_speech = false;
+                        turn_silence_ticks = 0;
+                        last_partial_at = Instant::now();
+                        last_partial_len = 0;
+                        turn_started_at = Instant::now();
+                        last_speech_at = Some(Instant::now());
+                        heard_any_turn_speech = !trailing.is_empty();
+                        emit_wake_triggered(
+                            app,
+                            if trailing.is_empty() {
+                                None
+                            } else {
+                                Some(trailing)
+                            },
+                        )?;
+                        continue;
+                    }
+
+                    // Not the wake phrase: tell the UI what was heard (phantoms
+                    // like "Thank you." are filtered) so the mic never looks dead.
+                    let hint = if echo { None } else { sanitize_heard_hint(&raw_text) };
+                    if let Some(text) = hint {
+                        if verbose {
+                            voice_log!("wake heard={raw_text:?} matched=false");
+                        } else {
+                            voice_log!("wake matched=false heard_chars={}", text.chars().count());
+                        }
+                        emit_heard(app, text)?;
+                    } else {
+                        voice_log!("wake ignored phantom/empty decode");
+                        vad.note_false_trigger(rms_sum / voiced_frames.max(1) as f32);
+                        wake_hold_until =
+                            Instant::now() + Duration::from_millis(WAKE_PHANTOM_HOLD_MS);
+                    }
                 }
             }
 
@@ -354,7 +589,21 @@ pub fn run_voice_worker(
                 let segment = Zeroizing::new(std::mem::take(&mut *turn_segment));
                 turn_segment_has_speech = false;
                 turn_silence_ticks = 0;
-                transcribe_turn_chunk(app, &context, &segment, sample_rate)?;
+                last_partial_len = 0;
+                transcribe_turn_chunk(app, &context, &mut turn_decoder, &segment, sample_rate)?;
+            } else if turn_segment_has_speech
+                && turn_segment.len() >= partial_min_samples
+                && turn_segment.len() >= last_partial_len + partial_growth_samples
+                && last_partial_at.elapsed() >= Duration::from_millis(PARTIAL_INTERVAL_MS)
+            {
+                // Still talking: show an interim transcript of the growing
+                // chunk so the Live transcript never looks stuck.
+                last_partial_len = turn_segment.len();
+                let pcm = Zeroizing::new(resample_linear(&turn_segment, sample_rate, SAMPLE_RATE));
+                if let Some(text) = turn_decoder.decode_clean(&context, &pcm)? {
+                    emit_partial(app, text)?;
+                }
+                last_partial_at = Instant::now();
             }
 
             let auto_end_silence = heard_any_turn_speech
@@ -369,6 +618,7 @@ pub fn run_voice_worker(
                 finish_turn(
                     app,
                     &context,
+                    &mut turn_decoder,
                     &mut turn_segment,
                     turn_segment_has_speech,
                     turn_min_samples,
@@ -399,6 +649,7 @@ pub fn run_voice_worker(
         let _ = finish_turn(
             app,
             &context,
+            &mut turn_decoder,
             &mut turn_segment,
             turn_segment_has_speech,
             turn_min_samples,
@@ -414,6 +665,7 @@ pub fn run_voice_worker(
 fn finish_turn(
     app: &tauri::AppHandle,
     context: &WhisperContext,
+    decoder: &mut TurnDecoder,
     turn_segment: &mut Zeroizing<Vec<f32>>,
     turn_segment_has_speech: bool,
     min_samples: usize,
@@ -421,24 +673,25 @@ fn finish_turn(
 ) -> Result<(), &'static str> {
     let remaining = Zeroizing::new(std::mem::take(&mut **turn_segment));
     if turn_segment_has_speech && remaining.len() >= min_samples {
-        transcribe_turn_chunk(app, context, &remaining, sample_rate)?;
+        emit_state(app, "transcribing")?;
+        transcribe_turn_chunk(app, context, decoder, &remaining, sample_rate)?;
     }
     emit_turn_ended(app)
 }
 
+/// Decode one finished chunk and emit it as final transcript text. Mid-turn
+/// chunks keep the UI in "listening" so status does not flicker.
 fn transcribe_turn_chunk(
     app: &tauri::AppHandle,
     context: &WhisperContext,
+    decoder: &mut TurnDecoder,
     samples: &[f32],
     sample_rate: u32,
 ) -> Result<(), &'static str> {
-    emit_state(app, "transcribing")?;
     let pcm = Zeroizing::new(resample_linear(samples, sample_rate, SAMPLE_RATE));
-    let raw = transcribe_with_options(context, &pcm, None, false)?;
-    if let Some(clean) = clean_whisper_text(&raw) {
-        emit_transcript(app, clean)?;
-    } else {
-        emit_state(app, "listening")?;
+    match decoder.decode_clean(context, &pcm)? {
+        Some(clean) => emit_transcript(app, clean)?,
+        None => emit_state(app, "listening")?,
     }
     Ok(())
 }
@@ -465,30 +718,37 @@ fn set_wake_status(slot: &Mutex<String>, value: &str) {
     }
 }
 
+/// Run one Whisper decode with the anti-hallucination settings.
+/// `prompt_tokens` are the pre-tokenized `settings.initial_prompt`.
 pub fn transcribe_with_options(
     context: &WhisperContext,
     pcm: &[f32],
-    language: Option<&str>,
-    single_segment: bool,
+    settings: &DecodeSettings,
+    prompt_tokens: &[i32],
 ) -> Result<String, &'static str> {
     let mut state = context.create_state().map_err(|_| "transcription_failed")?;
     let mut params = FullParams::new(SamplingStrategy::Greedy { best_of: 1 });
-    if let Some(lang) = language {
-        if lang != "en" {
-            params.set_language(Some(lang));
-        }
-    } else {
-        params.set_language(None);
+    match settings.language {
+        Some("en") => {} // FullParams already defaults to English.
+        other => params.set_language(other),
     }
-    params.set_single_segment(single_segment);
-    params.set_suppress_blank(true);
-    params.set_suppress_nst(true);
-    params.set_no_speech_thold(0.6);
+    if !prompt_tokens.is_empty() {
+        params.set_tokens(prompt_tokens);
+    }
+    params.set_single_segment(settings.single_segment);
+    params.set_suppress_blank(settings.suppress_blank);
+    params.set_suppress_nst(settings.suppress_nst);
+    params.set_no_speech_thold(settings.no_speech_thold);
+    // Greedy, no temperature fallback: fallbacks are where "Thank you." comes from.
+    params.set_temperature(0.0);
+    params.set_temperature_inc(0.0);
     params.set_no_context(true);
+    params.set_print_special(false);
     params.set_print_progress(false);
     params.set_print_realtime(false);
     params.set_print_timestamps(false);
-    params.set_n_threads(4);
+    let threads = thread::available_parallelism().map_or(4, |n| n.get().clamp(2, 4));
+    params.set_n_threads(threads as i32);
     state
         .full(params, pcm)
         .map_err(|_| "transcription_failed")?;
@@ -499,7 +759,6 @@ pub fn transcribe_with_options(
         .trim()
         .to_owned())
 }
-
 fn build_input_stream(
     device: &Device,
     config: &StreamConfig,
@@ -683,7 +942,10 @@ pub fn evaluate_pcm_wake_or_turn(
         WhisperContextParameters::default(),
     )
     .map_err(|_| "model_load_failed")?;
-    let raw = transcribe_with_options(&context, pcm_16k, Some("en"), true)?;
+    let (raw, prompt) = WakeDecoder::default().decode(&context, pcm_16k, wake_phrase)?;
+    if is_prompt_echo(&raw, &prompt) {
+        return Ok((None, None));
+    }
     let cleaned = clean_whisper_text(&raw);
     let wake_trailing = match_wake_phrase(&raw, wake_phrase);
     Ok((cleaned, wake_trailing))
@@ -692,6 +954,59 @@ pub fn evaluate_pcm_wake_or_turn(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn wake_mode_uses_the_wake_phrase_as_initial_prompt() {
+        let settings = wake_decode_settings(None);
+        assert_eq!(settings.initial_prompt, "Glossary: AskOrAct.");
+        assert_eq!(settings.initial_prompt, WAKE_PROMPT_DEFAULT);
+        assert_eq!(wake_decode_settings(Some("Hey AskOrAct")).initial_prompt, WAKE_PROMPT_DEFAULT);
+        assert_eq!(settings.language, Some("en"));
+        assert!(settings.single_segment);
+    }
+
+    #[test]
+    fn real_wake_speech_is_never_mistaken_for_a_prompt_echo() {
+        assert!(!is_prompt_echo("Hey AskOrAct.", WAKE_PROMPT_DEFAULT));
+        assert!(!is_prompt_echo("Hey AskOrAct, what should we ask next?", WAKE_PROMPT_DEFAULT));
+        assert!(!is_prompt_echo("Hey, ox odds", WAKE_PROMPT_DEFAULT));
+        assert!(is_prompt_echo("Glossary: AskOrAct.", WAKE_PROMPT_DEFAULT));
+        assert!(is_prompt_echo("AskOrAct clinical assistant.", TURN_PROMPT));
+    }
+
+    #[test]
+    fn turn_mode_uses_the_product_prompt_and_auto_language() {
+        let settings = turn_decode_settings();
+        assert_eq!(settings.initial_prompt, "AskOrAct clinical assistant.");
+        assert_eq!(settings.language, None);
+        assert!(!settings.single_segment);
+    }
+
+    #[test]
+    fn decode_settings_suppress_silence_hallucinations() {
+        for settings in [wake_decode_settings(None), turn_decode_settings()] {
+            assert!(settings.suppress_blank);
+            assert!(settings.suppress_nst);
+            assert!(
+                (0.4..=0.7).contains(&settings.no_speech_thold),
+                "no_speech_thold {} should drop silence without eating quiet speech",
+                settings.no_speech_thold
+            );
+        }
+        assert!(wake_decode_settings(None).no_speech_thold <= turn_decode_settings().no_speech_thold);
+    }
+
+    #[test]
+    fn custom_wake_phrase_prompt_is_sanitized_and_capped() {
+        assert_eq!(wake_initial_prompt(Some("Computer")), "Glossary: Computer.");
+        assert_eq!(wake_initial_prompt(Some("  ")), WAKE_PROMPT_DEFAULT);
+        let nasty = wake_initial_prompt(Some("Hey\0 Robot\n\tnow"));
+        assert!(!nasty.contains('\0'));
+        assert!(!nasty.contains('\n'));
+        let long = wake_initial_prompt(Some(&"x".repeat(500)));
+        assert!(long.chars().count() <= MAX_PROMPT_CHARS);
+        assert_eq!(sanitize_prompt("a\0b"), "a b");
+    }
 
     #[test]
     fn resamples_to_whisper_rate() {

@@ -21,4 +21,35 @@ describe("locale helpers", () => {
     const zhKeys = Object.keys(messages["zh-CN"]).sort();
     expect(zhKeys).toEqual(enKeys);
   });
+
+  it("has every nested string in both locales with matching {placeholders}", () => {
+    const flatten = (node: unknown, prefix = ""): Record<string, string> =>
+      Object.entries(node as Record<string, unknown>).reduce<Record<string, string>>(
+        (acc, [key, value]) => {
+          const path = prefix ? `${prefix}.${key}` : key;
+          return typeof value === "string"
+            ? { ...acc, [path]: value }
+            : { ...acc, ...flatten(value, path) };
+        },
+        {},
+      );
+    const en = flatten(messages.en);
+    const zh = flatten(messages["zh-CN"]);
+    expect(Object.keys(zh).sort()).toEqual(Object.keys(en).sort());
+    const placeholders = (text: string) => (text.match(/\{\w+\}/g) ?? []).sort().join(",");
+    for (const [key, value] of Object.entries(en)) {
+      expect(zh[key]?.trim(), `zh-CN ${key} must not be empty`).toBeTruthy();
+      expect(placeholders(zh[key]), `placeholders of ${key}`).toBe(placeholders(value));
+    }
+    for (const key of [
+      "voice.modeWake",
+      "voice.modeDirect",
+      "voice.heardHint",
+      "voice.stateListening",
+      "transcript.speakNow",
+      "agent.pressTalk",
+    ]) {
+      expect(zh[key]).not.toBe(en[key]);
+    }
+  });
 });

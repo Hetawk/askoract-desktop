@@ -9,7 +9,7 @@ import QwenFeedbackPanel from "./components/QwenFeedbackPanel.vue";
 import TopBar from "./components/TopBar.vue";
 import TranscriptPanel from "./components/TranscriptPanel.vue";
 import UpdateNotice from "./components/UpdateNotice.vue";
-import VoicePanel, { type VoiceDiagnosticsView } from "./components/VoicePanel.vue";
+import VoicePanel, { type HeardHint, type VoiceDiagnosticsView } from "./components/VoicePanel.vue";
 import WorkflowSidebar from "./components/WorkflowSidebar.vue";
 import { resolveWakePhrase } from "./config/wake";
 import { agentStatusLabel, modelFailureMessage, validationReasonMessage } from "./i18n";
@@ -24,9 +24,11 @@ import {
   startWakeListening,
   stopVoiceCapture,
   stopWakeListening,
+  subscribeToVoiceHeard,
   subscribeToVoiceLevels,
   subscribeToVoiceUpdates,
 } from "./services/voice";
+import { persistVoiceMode, readStoredVoiceMode } from "./services/voiceMode";
 import {
   cancelWhisperModelDownload,
   downloadWhisperModel,
@@ -37,6 +39,7 @@ import {
 } from "./services/whisperModel";
 import { checkDemoApi, requestDemoFeedback } from "./services/feedback";
 import {
+  sanitizeHeardHint,
   stripTranscriptNoise,
   validateTranscriptDraft,
 } from "./services/transcriptValidation";
@@ -51,7 +54,9 @@ import type { TurnPhase } from "./types/interaction";
 import type {
   AudioDiagnostics,
   TranscriptEntry,
+  VoiceHeardEvent,
   VoiceLevelUpdate,
+  VoiceMode,
   VoiceSessionState,
   VoiceUpdate,
   WakeEngineKind,
@@ -60,6 +65,8 @@ import type {
 
 /** End the turn after this much silence following the last transcript chunk. */
 const SILENCE_END_MS = 2_800;
+/** How long the "Heard …" / "No speech" hint stays before fading out. */
+const HEARD_HINT_MS = 5_000;
 
 const { t, locale } = useI18n();
 const nativeApp = isTauri();
@@ -69,6 +76,10 @@ const webSpeechSupported = isWakeSpeechAvailable();
 const state = ref<VoiceSessionState>("idle");
 const errorMessage = ref("");
 const transcript = ref<TranscriptEntry[]>([]);
+/** Interim text for the chunk being spoken right now; replaced by the final chunk. */
+const partialText = ref("");
+const voiceMode = ref<VoiceMode>(readStoredVoiceMode());
+const heardHint = ref<HeardHint | null>(null);
 const draftText = ref("");
 const validationMessage = ref("");
 const transcriptText = computed(() =>
@@ -110,11 +121,15 @@ const cameraPanelRef = ref<InstanceType<typeof CameraPanel> | null>(null);
 
 let unlistenUpdates: (() => void) | undefined;
 let unlistenLevels: (() => void) | undefined;
+let unlistenHeard: (() => void) | undefined;
+let heardHintTimer: number | undefined;
 let updateCheckTimer: number | undefined;
 let availableUpdate: Update | null = null;
 let dismissedUpdateVersion = "";
 let checkingForUpdate = false;
 let nextEntryId = 0;
+/** Final transcript chunks received in the current turn (0 = nothing usable heard). */
+let turnSegmentCount = 0;
 let apiCheckRequestId = 0;
 let silenceTimer: number | undefined;
 let wakeListener: WakePhraseListener | null = null;
@@ -263,7 +278,7 @@ const agentStatus = computed(() =>
 );
 
 const agentStatusLabelText = computed(() =>
-  agentStatusLabel(t, agentStatus.value, wakePhrase),
+  agentStatusLabel(t, agentStatus.value, wakePhrase, voiceMode.value),
 );
 
 const feedbackBlockedReason = computed(() => {
@@ -350,6 +365,34 @@ function scheduleSilenceEnd() {
   }, SILENCE_END_MS);
 }
 
+function clearHeardHint() {
+  if (heardHintTimer !== undefined) {
+    window.clearTimeout(heardHintTimer);
+    heardHintTimer = undefined;
+  }
+  heardHint.value = null;
+}
+
+function showHeardHint(kind: HeardHint["kind"], text = "") {
+  clearHeardHint();
+  heardHint.value = { kind, text };
+  heardHintTimer = window.setTimeout(() => {
+    heardHintTimer = undefined;
+    heardHint.value = null;
+  }, HEARD_HINT_MS);
+}
+
+/** Wake listening decoded speech that was not the wake phrase: show it briefly. */
+function handleVoiceHeard(event: VoiceHeardEvent) {
+  if (voiceMode.value !== "wake" || state.value !== "idle" || inputLocked.value) {
+    return;
+  }
+  const text = sanitizeHeardHint(event.text ?? "");
+  if (text) {
+    showHeardHint("wake_miss", text);
+  }
+}
+
 function syncDraftFromTranscript() {
   draftText.value = transcriptText.value;
 }
@@ -376,6 +419,10 @@ function handleVoiceLevel(levelUpdate: VoiceLevelUpdate) {
     wakeDeviceName.value = levelUpdate.deviceName;
   }
   wakeEngineState.value = levelUpdate.wakeState;
+  if (levelUpdate.speechActive && state.value === "listening") {
+    // The user is clearly still talking; do not end the turn on a stale timer.
+    scheduleSilenceEnd();
+  }
   if (levelUpdate.errorCode) {
     wakeEngineError.value = levelUpdate.errorCode;
   } else if (levelUpdate.wakeState !== "unavailable") {
@@ -384,9 +431,24 @@ function handleVoiceLevel(levelUpdate: VoiceLevelUpdate) {
 }
 
 function handleVoiceUpdate(update: VoiceUpdate) {
+  if (update.partial) {
+    // Interim words for the chunk still being spoken: show them live, keep
+    // listening, and do not touch the final transcript.
+    const interim = update.text ? stripTranscriptNoise(update.text) : "";
+    if (interim && (state.value === "listening" || state.value === "requesting")) {
+      state.value = "listening";
+      partialText.value = interim;
+      scheduleSilenceEnd();
+    }
+    return;
+  }
+
   if (update.wakeTriggered) {
     stopSpeaking();
     clearSilenceTimer();
+    clearHeardHint();
+    partialText.value = "";
+    turnSegmentCount = 0;
     turnComplete.value = false;
     autoFeedbackPending = false;
     errorMessage.value = "";
@@ -410,6 +472,8 @@ function handleVoiceUpdate(update: VoiceUpdate) {
     if (!feedbackLoading.value) {
       feedbackError.value = "";
     }
+    partialText.value = "";
+    turnSegmentCount += 1;
     transcript.value.push({
       id: `segment-${++nextEntryId}`,
       text: cleanedSegment,
@@ -427,7 +491,12 @@ function handleVoiceUpdate(update: VoiceUpdate) {
 
   if (update.turnEnded) {
     clearSilenceTimer();
+    partialText.value = "";
     syncDraftFromTranscript();
+    if (turnSegmentCount === 0) {
+      // The mic was open but nothing usable was heard: say so instead of going quiet.
+      showHeardHint("no_speech");
+    }
     if (transcript.value.length > 0 || draftText.value.trim()) {
       turnComplete.value = true;
       autoFeedbackPending = false;
@@ -456,6 +525,7 @@ function handleVoiceUpdate(update: VoiceUpdate) {
     turnComplete.value = false;
     autoFeedbackPending = false;
     clearSilenceTimer();
+    partialText.value = "";
     errorMessage.value = mapVoiceErrorCode(update.errorCode);
     if (
       nativeApp &&
@@ -473,7 +543,7 @@ function handleVoiceUpdate(update: VoiceUpdate) {
 }
 
 async function ensureNativeWakeRunning() {
-  if (!nativeApp || !modelInstalled.value) {
+  if (!nativeApp || !modelInstalled.value || voiceMode.value !== "wake") {
     return;
   }
   try {
@@ -500,6 +570,10 @@ function disarmWake() {
 }
 
 function armWakeIfReady() {
+  if (voiceMode.value !== "wake") {
+    // Direct talk: no idle wake decoding; Talk starts a turn on demand.
+    return;
+  }
   if (nativeApp) {
     if (modelInstalled.value && wakeEngineState.value === "stopped") {
       void ensureNativeWakeRunning();
@@ -529,6 +603,34 @@ function armWakeIfReady() {
   wakeListener.start();
 }
 
+/** Switch between hands-free wake phrase and push-to-talk without leaving stale listeners. */
+async function setVoiceMode(mode: VoiceMode) {
+  if (mode === voiceMode.value || micBusy.value || inputLocked.value) {
+    return;
+  }
+  voiceMode.value = mode;
+  persistVoiceMode(mode);
+  clearHeardHint();
+  errorMessage.value = "";
+  wakeError.value = "";
+  if (mode === "direct") {
+    disarmWake();
+    if (nativeApp) {
+      try {
+        await stopWakeListening();
+      } catch {
+        // Worker may already be stopped; Talk will start a fresh one.
+      }
+      wakeEngineState.value = "stopped";
+      micLevel.value = 0;
+      speechActive.value = false;
+    }
+    return;
+  }
+  wakeEngineState.value = "stopped";
+  armWakeIfReady();
+}
+
 async function retryWakeEngine() {
   errorMessage.value = "";
   wakeError.value = "";
@@ -539,6 +641,9 @@ async function retryWakeEngine() {
       state.value = modelInstalled.value ? "idle" : "model_missing";
     }
     await ensureNativeWakeRunning();
+    if (voiceMode.value !== "wake") {
+      await refreshDiagnostics();
+    }
   } else {
     armWakeIfReady();
   }
@@ -819,6 +924,7 @@ onMounted(async () => {
   }
   try {
     unlistenUpdates = await subscribeToVoiceUpdates(handleVoiceUpdate);
+    unlistenHeard = await subscribeToVoiceHeard(handleVoiceHeard);
     if (nativeApp) {
       unlistenLevels = await subscribeToVoiceLevels(handleVoiceLevel);
     }
@@ -837,7 +943,7 @@ onMounted(async () => {
     errorMessage.value = t("errors.voiceService");
   }
   if (nativeApp) {
-    if (modelInstalled.value) {
+    if (modelInstalled.value && voiceMode.value === "wake") {
       await ensureNativeWakeRunning();
     } else {
       await refreshDiagnostics();
@@ -851,6 +957,7 @@ onMounted(async () => {
 onUnmounted(() => {
   window.removeEventListener("keydown", onKeydown);
   clearSilenceTimer();
+  clearHeardHint();
   stopModelPoll();
   disarmWake();
   wakeListener = null;
@@ -862,6 +969,7 @@ onUnmounted(() => {
   }
   unlistenUpdates?.();
   unlistenLevels?.();
+  unlistenHeard?.();
   stopSpeaking();
 });
 
@@ -875,6 +983,9 @@ async function startListening(opts: { fromWake?: boolean } = {}) {
   stopSpeaking();
   disarmWake();
   clearSilenceTimer();
+  clearHeardHint();
+  partialText.value = "";
+  turnSegmentCount = 0;
   const previousTurnComplete = turnComplete.value;
   validationMessage.value = "";
   feedbackError.value = "";
@@ -1104,6 +1215,8 @@ function stopSpeaking() {
           :assistant-speaking="assistantSpeaking"
           :input-locked="inputLocked"
           :wake-phrase="wakePhrase"
+          :partial-text="partialText"
+          :voice-mode="voiceMode"
           @update:draft-text="draftText = $event"
           @clear-transcript="clearTranscript"
           @speak="speakFeedback"
@@ -1147,6 +1260,9 @@ function stopSpeaking() {
               :wake-engine="wakeEngine"
               :wake-state="wakeEngineState"
               :diagnostics="diagnosticsSnapshot"
+              :voice-mode="voiceMode"
+              :heard-hint="heardHint"
+              @set-mode="setVoiceMode"
               @install="installModel"
               @download="downloadModel"
               @cancel-download="cancelModelDownload"

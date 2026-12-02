@@ -56,4 +56,12 @@ describe("agentStatusLabel", () => {
     expect(agentStatusLabel(en.global.t, "ready", "Hey AskOrAct")).toBe("Say Hey AskOrAct");
     expect(agentStatusLabel(zh.global.t, "ready", "Hey AskOrAct")).toBe("请说 Hey AskOrAct");
   });
+
+  it("prompts Talk instead of the wake phrase in Direct talk mode", () => {
+    const en = createAppI18n("en");
+    const zh = createAppI18n("zh-CN");
+    expect(agentStatusLabel(en.global.t, "ready", "Hey AskOrAct", "direct")).toBe("Press Talk");
+    expect(agentStatusLabel(zh.global.t, "ready", "Hey AskOrAct", "direct")).toBe("请点击「说话」");
+    expect(agentStatusLabel(en.global.t, "listening", "Hey AskOrAct", "direct")).toBe("Listening…");
+  });
 });

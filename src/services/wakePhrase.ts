@@ -70,6 +70,13 @@ const DEFAULT_WAKE_VARIANTS = [
   "hey as correct",
   "hey escoract",
   "hey oscar act",
+  // Real ggml-tiny mishearings of "Hey AskOrAct" (mirrors voice/filter.rs).
+  "hey ox odds",
+  "hey acts art",
+  "he acts art",
+  "hey ask a rat",
+  "hey ask rat",
+  "hey ax or act",
   "a askoract",
   "a ask or act",
   "hi askoract",
@@ -93,7 +100,9 @@ export function transcriptContainsWakePhrase(
     return true;
   }
   if (needle === DEFAULT_WAKE_PHRASE_NORMALIZED) {
-    return DEFAULT_WAKE_VARIANTS.some((variant) => haystack.includes(variant));
+    // Word-bounded so "the acts art" does not match "he acts art".
+    const padded = ` ${haystack} `;
+    return DEFAULT_WAKE_VARIANTS.some((variant) => padded.includes(` ${variant} `));
   }
   return false;
 }
