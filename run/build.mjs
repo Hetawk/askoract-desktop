@@ -8,6 +8,8 @@ import path from "node:path";
 import readline from "node:readline";
 import { fileURLToPath } from "node:url";
 
+import { runPreflightDoctor } from "./doctor.mjs";
+
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 
 function run(command, args, options = {}) {
@@ -58,9 +60,10 @@ function waitForEnter(prompt) {
 }
 
 async function main() {
+  const doctor = await runPreflightDoctor({ rootDir: root });
   const cargoTarget = path.join(root, "src-tauri", "target");
   const code = await run("npm", ["run", "tauri", "--", "build"], {
-    env: { CARGO_TARGET_DIR: cargoTarget },
+    env: { ...doctor.envOverrides, CARGO_TARGET_DIR: cargoTarget },
     shell: process.platform === "win32",
   });
   if (code !== 0) process.exit(code);

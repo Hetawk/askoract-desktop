@@ -17,33 +17,32 @@ const isWin = process.platform === "win32";
 const script = path.join(root, "scripts", "run_backend.py");
 const env = { ...process.env, PYTHONDONTWRITEBYTECODE: "1" };
 
-function firstExisting(candidates) {
-  for (const candidate of candidates) {
-    if (fs.existsSync(candidate)) {
-      return candidate;
-    }
-  }
-  return null;
-}
-
-/** @returns {{ command: string, args: string[] }[]} */
-function pythonCandidates() {
-  const venvUnix = path.join(root, "..", ".venv", "bin", "python");
-  const venvWin = path.join(root, "..", ".venv", "Scripts", "python.exe");
-  const localUnix = path.join(root, ".venv", "bin", "python");
-  const localWin = path.join(root, ".venv", "Scripts", "python.exe");
-  const fromVenv = firstExisting(
-    isWin
-      ? [venvWin, localWin, venvUnix, localUnix]
-      : [venvUnix, localUnix, venvWin, localWin],
-  );
+/**
+ * @param {{ rootDir?: string, platform?: string, existsSync?: (p: string) => boolean }} [opts]
+ * @returns {{ command: string, args: string[] }[]}
+ */
+export function pythonCandidates({
+  rootDir = root,
+  platform = process.platform,
+  existsSync = fs.existsSync,
+} = {}) {
+  const pathImpl = platform === "win32" ? path.win32 : path.posix;
+  const isWindows = platform === "win32";
+  const venvUnix = pathImpl.join(rootDir, "..", ".venv", "bin", "python");
+  const venvWin = pathImpl.join(rootDir, "..", ".venv", "Scripts", "python.exe");
+  const localUnix = pathImpl.join(rootDir, ".venv", "bin", "python");
+  const localWin = pathImpl.join(rootDir, ".venv", "Scripts", "python.exe");
+  const ordered = isWindows
+    ? [venvWin, localWin, venvUnix, localUnix]
+    : [venvUnix, localUnix, venvWin, localWin];
+  const fromVenv = ordered.find((candidate) => existsSync(candidate)) ?? null;
 
   /** @type {{ command: string, args: string[] }[]} */
   const candidates = [];
   if (fromVenv) {
     candidates.push({ command: fromVenv, args: [] });
   }
-  if (isWin) {
+  if (isWindows) {
     candidates.push({ command: "py", args: ["-3"] });
     candidates.push({ command: "python", args: [] });
     candidates.push({ command: "python3", args: [] });
@@ -92,4 +91,10 @@ async function main() {
   process.exit(1);
 }
 
-main();
+const isDirectRun =
+  Boolean(process.argv[1]) &&
+  path.resolve(fileURLToPath(import.meta.url)) === path.resolve(process.argv[1]);
+
+if (isDirectRun) {
+  main();
+}

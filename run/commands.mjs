@@ -1,54 +1,77 @@
 #!/usr/bin/env node
 /**
- * Unified cross-platform desktop entry (launch + build + backend).
+ * Unified cross-platform desktop entry (launch + doctor + setup + build + backend).
  *
  * Same invocation on Windows, macOS, and Linux (root stubs → this file):
- *   ./commands              Start API + UI (default)
- *   ./commands dev          Same as default
- *   ./commands build        Release installer
- *   ./commands backend      API only
- *   ./commands check        Frontend typecheck + test + build
- *   ./commands --help       Help
+ *   ./commands                 Start API + native Tauri window when ready (else Vite fallback + doctor report)
+ *   ./commands dev [flags]     Same as default
+ *   ./commands doctor          Run preflight doctor checklist (PASS / MISSING + exact fix commands)
+ *   ./commands setup [--yes]   Run safe guided setup for missing items (never auto-installs without confirmation)
+ *   ./commands build           Release installer
+ *   ./commands backend [args]  API only
+ *   ./commands check           Frontend typecheck + test + build
+ *   ./commands clean           Clean development Rust build cache (src-tauri/target/dev)
+ *   ./commands --help          Help
  *
- * Dev flags: --vite | --tauri
+ * Dev flags: --web | --vite | --tauri
  * Also: npm run start → node run/commands.mjs
  */
 import { spawn } from "node:child_process";
+import fs from "node:fs";
 import http from "node:http";
+import net from "node:net";
+import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import {
+  formatDoctorReport,
+  runDoctorSetup,
+  runPreflightDoctor,
+} from "./doctor.mjs";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const argv = process.argv.slice(2);
 const isWin = process.platform === "win32";
 
 const HEALTH_URL = "http://127.0.0.1:8765/health";
+const VITE_HOST = "127.0.0.1";
+const VITE_PORT = 1420;
+const VITE_URL = `http://${VITE_HOST}:${VITE_PORT}`;
 const READY_TIMEOUT_MS = 30_000;
 
 /** @type {import('node:child_process').ChildProcess | null} */
 let backendChild = null;
-let appStarted = false;
 let cleaningUp = false;
+/** @type {string | null} */
+let tempTauriConfigPath = null;
 
 function printHelp() {
   console.log(`AskOrAct Desktop — ./commands
 
 Usage (same on Windows, macOS, and Linux):
-  ./commands                 Start API + UI (default)
+  ./commands                 Start API + native Tauri window when ready (else Vite fallback + doctor)
   ./commands dev [flags]     Same as default
-  ./commands build           Build the release installer
+  ./commands doctor [--json] Check Node, Python/API, Rust, libclang, MSVC/C++, CMake, WebView2, Whisper model
+  ./commands setup [--yes]   Guided setup for missing items (prompts unless --yes is passed)
+  ./commands build           Build the Tauri release installer
   ./commands backend [args]  Start the local API only
   ./commands check           npm run check (typecheck + test + build)
+  ./commands clean           Remove the development Rust build cache (src-tauri/target/dev)
   ./commands help            Show this help
 
 Dev flags:
-  --vite                     Force browser Vite UI (Windows default)
-  --tauri                    Force native Tauri window (Unix default)
+  --tauri                    Force native Tauri window (fails with doctor report if prerequisites are missing)
+  --web, --vite              Force browser Vite UI at http://127.0.0.1:1420 (API on :8765)
+  --doctor                   Alias for ./commands doctor
+  --setup                    Alias for ./commands setup (combine with --yes to confirm installs)
 
 Backend examples:
   ./commands backend
   ./commands backend --check-config
   ./commands backend --migrate
+
+Production users:
+  Install the packaged desktop app from GitHub Releases or the website Download page.
 
 npm aliases:
   npm run start              → ./commands
@@ -82,27 +105,93 @@ function runNodeScript(scriptName, forwardArgs) {
   return run(process.execPath, [path.join(root, "run", scriptName), ...forwardArgs]);
 }
 
-function apiIsReady() {
+function httpGetText(url, timeoutMs = 1000) {
   return new Promise((resolve) => {
-    const request = http.get(HEALTH_URL, { timeout: 1000 }, (response) => {
+    const request = http.get(url, { timeout: timeoutMs }, (response) => {
       let body = "";
       response.setEncoding("utf8");
       response.on("data", (chunk) => {
         body += chunk;
       });
       response.on("end", () => {
-        const ok =
-          /"ok"\s*:\s*true/.test(body) &&
-          /"clinical_readiness"\s*:\s*false/.test(body);
-        resolve(ok);
+        resolve({ ok: true, statusCode: response.statusCode ?? 0, body });
       });
     });
-    request.on("error", () => resolve(false));
+    request.on("error", () => resolve({ ok: false, statusCode: 0, body: "" }));
     request.on("timeout", () => {
       request.destroy();
-      resolve(false);
+      resolve({ ok: false, statusCode: 0, body: "" });
     });
   });
+}
+
+function tcpPortListening(host, port, timeoutMs = 500) {
+  return new Promise((resolve) => {
+    const socket = net.createConnection({ host, port });
+    let settled = false;
+    const finish = (result) => {
+      if (settled) return;
+      settled = true;
+      socket.destroy();
+      resolve(result);
+    };
+    socket.setTimeout(timeoutMs);
+    socket.on("connect", () => finish(true));
+    socket.on("timeout", () => finish(false));
+    socket.on("error", () => finish(false));
+  });
+}
+
+export function apiIsReady() {
+  return httpGetText(HEALTH_URL, 1000).then(
+    (res) =>
+      res.ok &&
+      /"ok"\s*:\s*true/.test(res.body) &&
+      /"clinical_readiness"\s*:\s*false/.test(res.body),
+  );
+}
+
+/**
+ * Inspect whether port 1420 is free, serving AskOrAct Vite, or occupied by something else.
+ * Pure & dependency-injected for unit tests.
+ *
+ * @param {{
+ *   probeHttp?: (url: string) => Promise<{ ok: boolean, statusCode: number, body: string }>,
+ *   probeTcp?: (host: string, port: number) => Promise<boolean>,
+ * }} [deps]
+ * @returns {Promise<"free" | "askoract" | "occupied">}
+ */
+export async function inspectVitePort(deps = {}) {
+  const probeHttp = deps.probeHttp ?? ((url) => httpGetText(url, 1200));
+  const probeTcp = deps.probeTcp ?? ((host, port) => tcpPortListening(host, port, 500));
+
+  const modelEndpoint = await probeHttp(`${VITE_URL}/__askoract/whisper-model/status`);
+  if (
+    modelEndpoint.ok &&
+    modelEndpoint.statusCode === 200 &&
+    /"installedPath"\s*:/.test(modelEndpoint.body) &&
+    /"phase"\s*:/.test(modelEndpoint.body)
+  ) {
+    return "askoract";
+  }
+
+  const rootPage = await probeHttp(`${VITE_URL}/`);
+  if (
+    rootPage.ok &&
+    rootPage.statusCode >= 200 &&
+    rootPage.statusCode < 400 &&
+    /AskOrAct/i.test(rootPage.body)
+  ) {
+    return "askoract";
+  }
+
+  if (
+    (await probeTcp("127.0.0.1", VITE_PORT)) ||
+    (await probeTcp("::1", VITE_PORT))
+  ) {
+    return "occupied";
+  }
+  return "free";
 }
 
 async function waitForApiReady() {
@@ -153,107 +242,249 @@ function stopOwnedBackend() {
   }
 }
 
-async function cargoCleanDev(frontend) {
-  if (!appStarted || frontend !== "tauri") return;
+function removeTempTauriConfig() {
+  if (!tempTauriConfigPath) return;
   try {
-    const code = await run(
-      "cargo",
-      ["clean", "--manifest-path", path.join(root, "src-tauri", "Cargo.toml")],
-      { shell: isWin },
-    );
-    if (code !== 0) {
-      console.error("Could not clean the generated Tauri build cache.");
-    }
+    fs.unlinkSync(tempTauriConfigPath);
   } catch {
-    console.error("Could not clean the generated Tauri build cache.");
+    // ignore
+  } finally {
+    tempTauriConfigPath = null;
   }
 }
 
-async function cleanup(frontend) {
+function cleanup() {
   if (cleaningUp) return;
   cleaningUp = true;
   stopOwnedBackend();
-  await cargoCleanDev(frontend);
+  removeTempTauriConfig();
+}
+
+/**
+ * Decide whether dev mode launches Tauri or browser Vite.
+ * Pure & unit-tested.
+ *
+ * @param {{ args: string[], tauriReady: boolean }} opts
+ * @returns {{ ok: true, frontend: "tauri" | "vite", fallback: boolean } | { ok: false, error: string, printDoctor: boolean }}
+ */
+export function decideFrontend({ args, tauriReady }) {
+  const wantTauri = args.includes("--tauri");
+  const wantWeb = args.includes("--web") || args.includes("--vite");
+
+  if (wantTauri && wantWeb) {
+    return {
+      ok: false,
+      error: "Choose either --tauri or --web / --vite, not both.",
+      printDoctor: false,
+    };
+  }
+  if (wantTauri) {
+    if (!tauriReady) {
+      return {
+        ok: false,
+        error:
+          "Cannot start native Tauri window (--tauri) because required prerequisites are missing.",
+        printDoctor: true,
+      };
+    }
+    return { ok: true, frontend: "tauri", fallback: false };
+  }
+  if (wantWeb) {
+    return { ok: true, frontend: "vite", fallback: false };
+  }
+  if (tauriReady) {
+    return { ok: true, frontend: "tauri", fallback: false };
+  }
+  return { ok: true, frontend: "vite", fallback: true };
+}
+
+/**
+ * Config override JSON merged by `tauri dev --config <file>` when reusing an active Vite server.
+ */
+export function buildTauriReuseViteConfig() {
+  return {
+    build: {
+      beforeDevCommand: null,
+      devUrl: VITE_URL,
+    },
+  };
+}
+
+function writeTempTauriReuseConfig() {
+  const filePath = path.join(
+    os.tmpdir(),
+    `askoract-tauri-reuse-${process.pid}-${Date.now()}.json`,
+  );
+  fs.writeFileSync(
+    filePath,
+    JSON.stringify(buildTauriReuseViteConfig(), null, 2),
+    "utf8",
+  );
+  tempTauriConfigPath = filePath;
+  return filePath;
+}
+
+function holdUntilSignal() {
+  return new Promise((resolve) => {
+    const keepAlive = setInterval(() => {}, 60_000);
+    const done = () => {
+      clearInterval(keepAlive);
+      resolve(0);
+    };
+    process.once("SIGINT", done);
+    process.once("SIGTERM", done);
+  });
 }
 
 /**
  * @param {string[]} args
  */
 async function runDev(args) {
-  const wantTauri = args.includes("--tauri");
-  const wantVite = args.includes("--vite");
-  /** @type {'vite' | 'tauri'} */
-  const frontend = wantTauri
-    ? "tauri"
-    : wantVite
-      ? "vite"
-      : isWin
-        ? "vite"
-        : "tauri";
-
   process.on("SIGINT", () => {
-    void cleanup(frontend).finally(() => process.exit(130));
+    cleanup();
+    process.exit(130);
   });
   process.on("SIGTERM", () => {
-    void cleanup(frontend).finally(() => process.exit(143));
+    cleanup();
+    process.exit(143);
   });
 
+  const doctor = await runPreflightDoctor({ rootDir: root });
+  const decision = decideFrontend({ args, tauriReady: doctor.tauriReady });
+  if (!decision.ok) {
+    if (decision.printDoctor) {
+      console.log(formatDoctorReport(doctor));
+      console.log("");
+    }
+    console.error(decision.error);
+    process.exit(1);
+  }
+
+  let startedOwnedBackend = false;
   if (await apiIsReady()) {
-    console.log("Reusing the local AskOrAct feedback API.");
+    console.log("Reusing the local AskOrAct feedback API (http://127.0.0.1:8765).");
   } else {
     console.log("Starting the local AskOrAct feedback API...");
     startBackend();
+    startedOwnedBackend = true;
     const ready = await waitForApiReady();
     if (!ready) {
       const exitedEarly =
         backendChild !== null && backendChild.exitCode !== null;
-      stopOwnedBackend();
+      cleanup();
       console.error(
         exitedEarly
           ? "The feedback API stopped before becoming ready."
           : "The feedback API did not become ready within 30 seconds.",
       );
+      const pythonCheck = doctor.checks.find((c) => c.id === "python");
+      if (pythonCheck?.status === "MISSING" && pythonCheck.fix) {
+        console.error(`Python API fix: ${pythonCheck.fix}`);
+      }
       process.exit(1);
     }
   }
 
-  appStarted = true;
-  const cargoEnv = {
-    CARGO_TARGET_DIR: path.join(root, "src-tauri", "target", "dev"),
+  const cargoTargetDev = path.join(root, "src-tauri", "target", "dev");
+  const tauriEnv = {
+    ...doctor.envOverrides,
+    CARGO_TARGET_DIR: cargoTargetDev,
   };
 
   let exitCode = 1;
   try {
-    if (frontend === "tauri") {
-      console.log("Starting Tauri + Vite (http://127.0.0.1:1420)...");
-      if (isWin) {
+    const portState = await inspectVitePort();
+
+    if (decision.frontend === "tauri") {
+      if (portState === "occupied") {
+        console.error(
+          `Port ${VITE_PORT} is already in use by another process (strictPort=true). Free port ${VITE_PORT} and retry.`,
+        );
+        process.exit(1);
+      }
+
+      if (doctor.envOverrides.LIBCLANG_PATH) {
+        console.log(`Using LIBCLANG_PATH=${doctor.envOverrides.LIBCLANG_PATH}`);
+      }
+      const modelCheck = doctor.checks.find((c) => c.id === "whisperModel");
+      if (modelCheck?.status === "PASS") {
+        console.log(`Whisper model: ${modelCheck.detail}`);
+      } else {
         console.log(
-          "If libclang/Rust prerequisites are missing, use: ./commands --vite",
+          "Whisper model not yet installed (install in the Voice panel or run: node scripts/whisper-model.mjs install).",
         );
       }
-      exitCode = await run("npm", ["run", "tauri", "--", "dev"], {
-        env: cargoEnv,
+
+      const tauriArgs = ["run", "tauri", "--", "dev"];
+      if (portState === "askoract") {
+        console.log(
+          `Reusing running Vite dev server at ${VITE_URL}; launching native Tauri window...`,
+        );
+        tauriArgs.push("--config", writeTempTauriReuseConfig());
+      } else {
+        console.log(`Starting native Tauri app + Vite (${VITE_URL})...`);
+      }
+
+      exitCode = await run("npm", tauriArgs, {
+        env: tauriEnv,
         shell: isWin,
       });
     } else {
-      console.log(
-        "Starting Vite UI at http://127.0.0.1:1420 (backend on :8765)...",
-      );
-      console.log(
-        "For the native Tauri window (when Rust/libclang are ready): ./commands --tauri",
-      );
-      exitCode = await run("npm", ["run", "dev"], { shell: isWin });
+      if (decision.fallback) {
+        console.log("");
+        console.log(formatDoctorReport(doctor));
+        console.log("");
+        console.log(
+          `Falling back to browser Vite preview (${VITE_URL}). Fix the MISSING prerequisites above or run ./commands --setup for the native Tauri window.`,
+        );
+        console.log(
+          "For production end-users, install the packaged app from GitHub Releases or the Download page.",
+        );
+        console.log("");
+      }
+
+      if (portState === "occupied") {
+        console.error(
+          `Port ${VITE_PORT} is already in use by another process (strictPort=true). Free port ${VITE_PORT} and retry.`,
+        );
+        process.exit(1);
+      }
+
+      if (portState === "askoract") {
+        console.log(
+          `Reusing running Vite UI at ${VITE_URL} (backend on :8765).`,
+        );
+        if (startedOwnedBackend) {
+          console.log(
+            "Keeping the newly started feedback API alive. Press Ctrl+C to stop the API.",
+          );
+          exitCode = await holdUntilSignal();
+        } else {
+          exitCode = 0;
+        }
+      } else {
+        console.log(`Starting Vite UI at ${VITE_URL} (backend on :8765)...`);
+        if (doctor.tauriReady) {
+          console.log(
+            "Tauri prerequisites are ready. For the native Tauri window, run: ./commands (or ./commands --tauri)",
+          );
+        }
+        exitCode = await run("npm", ["run", "dev"], { shell: isWin });
+      }
     }
   } finally {
-    await cleanup(frontend);
+    cleanup();
   }
   process.exit(exitCode);
 }
 
 /**
+ * Parse CLI args into a normalized command + forwarded flags.
+ * Pure & unit-tested.
+ *
  * @param {string[]} args
  */
-function parseArgv(args) {
+export function parseArgv(args) {
   if (args.length === 0) {
     return { command: "dev", forward: [] };
   }
@@ -262,15 +493,50 @@ function parseArgv(args) {
   if (head === "help" || head === "--help" || head === "-h") {
     return { command: "help", forward: [] };
   }
-  if (head === "dev" || head === "build" || head === "backend" || head === "check") {
+  if (head === "doctor" || head === "--doctor") {
+    return { command: "doctor", forward: args.slice(1) };
+  }
+  if (head === "setup" || head === "--setup") {
+    return { command: "setup", forward: args.slice(1) };
+  }
+  if (
+    head === "dev" ||
+    head === "build" ||
+    head === "backend" ||
+    head === "check" ||
+    head === "clean"
+  ) {
     return { command: head, forward: args.slice(1) };
   }
-  // Flags-only (e.g. ./commands --vite) → default launch
+  // Flags-only (e.g. ./commands --vite, ./commands --web, ./commands --tauri) → default launch
   if (head.startsWith("-")) {
+    if (args.includes("--doctor")) {
+      return { command: "doctor", forward: args.filter((a) => a !== "--doctor") };
+    }
+    if (args.includes("--setup")) {
+      return { command: "setup", forward: args.filter((a) => a !== "--setup") };
+    }
     return { command: "dev", forward: args };
   }
 
   return { command: "unknown", forward: args, unknown: head };
+}
+
+async function runCleanDevCache() {
+  const cargoTargetDev = path.join(root, "src-tauri", "target", "dev");
+  if (!fs.existsSync(cargoTargetDev)) {
+    console.log("Development Rust build cache is already clean.");
+    return 0;
+  }
+  const code = await run(
+    "cargo",
+    ["clean", "--manifest-path", path.join(root, "src-tauri", "Cargo.toml")],
+    { env: { CARGO_TARGET_DIR: cargoTargetDev }, shell: isWin },
+  );
+  if (code === 0) {
+    console.log("Removed development Rust build cache (src-tauri/target/dev).");
+  }
+  return code;
 }
 
 async function main() {
@@ -284,6 +550,37 @@ async function main() {
     console.error(`Unknown command: ${unknown}`);
     printHelp();
     process.exit(1);
+  }
+  if (command === "doctor") {
+    if (forward.includes("--help") || forward.includes("-h")) {
+      console.log(
+        "Usage: ./commands doctor [--json]\nChecks Tauri, Python API, and Whisper model prerequisites.",
+      );
+      return;
+    }
+    const report = await runPreflightDoctor({ rootDir: root });
+    if (forward.includes("--json")) {
+      console.log(JSON.stringify(report, null, 2));
+    } else {
+      console.log(formatDoctorReport(report));
+    }
+    process.exit(report.tauriReady && report.apiReady && report.modelReady ? 0 : 1);
+  }
+  if (command === "setup") {
+    if (forward.includes("--help") || forward.includes("-h")) {
+      console.log(
+        "Usage: ./commands setup [--yes|-y]\nChecks prerequisites and installs missing safe items after confirmation.",
+      );
+      return;
+    }
+    const report = await runPreflightDoctor({ rootDir: root });
+    const yes = forward.includes("--yes") || forward.includes("-y");
+    const code = await runDoctorSetup(report, { rootDir: root, yes });
+    process.exit(code);
+  }
+  if (command === "clean") {
+    const code = await runCleanDevCache();
+    process.exit(code);
   }
   if (command === "check") {
     if (forward.includes("--help") || forward.includes("-h")) {
@@ -325,8 +622,14 @@ Common args: --check-config, --migrate`);
   await runDev(forward);
 }
 
-main().catch(async (error) => {
-  console.error(error instanceof Error ? error.message : error);
-  stopOwnedBackend();
-  process.exit(1);
-});
+const isDirectRun =
+  Boolean(process.argv[1]) &&
+  path.resolve(fileURLToPath(import.meta.url)) === path.resolve(process.argv[1]);
+
+if (isDirectRun) {
+  main().catch((error) => {
+    console.error(error instanceof Error ? error.message : error);
+    cleanup();
+    process.exit(1);
+  });
+}
