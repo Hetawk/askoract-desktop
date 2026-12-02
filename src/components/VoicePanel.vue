@@ -2,8 +2,18 @@
 import { computed } from "vue";
 import { useI18n } from "vue-i18n";
 import type { AgentUiStatus } from "../types/agentStatus";
-import type { VoiceSessionState } from "../types/voice";
+import type { VoiceSessionState, WakeEngineKind } from "../types/voice";
 import type { WhisperModelPhase } from "../services/whisperModel";
+
+export type VoiceDiagnosticsView = {
+  micPermission: PermissionState | "unsupported";
+  cameraPermission: PermissionState | "unsupported";
+  activeMic: string;
+  activeCamera: string;
+  wakeEngine: WakeEngineKind;
+  wakeState: string;
+  lastError: string;
+};
 
 const props = withDefaults(
   defineProps<{
@@ -21,6 +31,12 @@ const props = withDefaults(
     wakePhrase?: string;
     wakeSupported?: boolean;
     inputLocked?: boolean;
+    nativeApp?: boolean;
+    micLevel?: number;
+    speechActive?: boolean;
+    wakeEngine?: WakeEngineKind;
+    wakeState?: string;
+    diagnostics?: VoiceDiagnosticsView | null;
   }>(),
   {
     assistantSpeaking: false,
@@ -33,19 +49,33 @@ const props = withDefaults(
     wakePhrase: "Hey AskOrAct",
     wakeSupported: false,
     inputLocked: false,
+    nativeApp: false,
+    micLevel: 0,
+    speechActive: false,
+    wakeEngine: "unavailable",
+    wakeState: "stopped",
+    diagnostics: null,
   },
 );
 
-defineEmits<{
+const emit = defineEmits<{
   install: [];
   download: [];
   cancelDownload: [];
   start: [];
   stop: [];
+  retryWake: [];
+  openSettings: [target: "camera" | "microphone"];
+  refreshDiagnostics: [];
+  retryCamera: [];
 }>();
 
 const { t } = useI18n();
 const waveformBars = Array.from({ length: 20 }, (_, index) => index);
+const BAR_WEIGHTS = [
+  0.38, 0.52, 0.68, 0.82, 0.94, 1.0, 0.92, 0.78, 0.96, 1.0, 0.95, 0.84, 0.74,
+  0.92, 1.0, 0.88, 0.72, 0.58, 0.45, 0.35,
+];
 
 const modelBusy = computed(
   () =>
@@ -89,7 +119,10 @@ const modelStatusLabel = computed(() => {
 });
 
 const unavailableDetail = computed(() => {
-  if (props.state === "model_missing" || (!props.modelInstalled && props.modelPhase === "missing")) {
+  if (
+    props.state === "model_missing" ||
+    (!props.modelInstalled && props.modelPhase === "missing")
+  ) {
     return t("voice.modelMissing");
   }
   if (props.browserCaptureLimited) {
@@ -99,6 +132,78 @@ const unavailableDetail = computed(() => {
     return t("voice.whisperNeedsTauri");
   }
   return t("voice.fixAndRetry");
+});
+
+const useLiveMeter = computed(
+  () =>
+    props.nativeApp &&
+    props.agentStatus !== "responding" &&
+    (props.micLevel > 0 ||
+      props.wakeState === "listening" ||
+      props.wakeState === "active_turn" ||
+      props.agentStatus === "listening"),
+);
+
+function barStyle(index: number) {
+  if (!useLiveMeter.value) {
+    return { "--bar-index": index };
+  }
+  const normalized = Math.max(0, Math.min(100, props.micLevel)) / 100;
+  const weight = BAR_WEIGHTS[index] ?? 0.6;
+  const scale = 0.45 + normalized * weight * 2.7;
+  return {
+    "--bar-index": index,
+    transform: `scaleY(${scale.toFixed(2)})`,
+  };
+}
+
+const wakeHintText = computed(() => {
+  if (props.nativeApp) {
+    if (props.wakeState === "unavailable" || props.agentStatus === "unavailable") {
+      return t("voice.wakeMicUnavailable");
+    }
+    if (props.wakeState === "paused") {
+      return t("voice.wakeLocalPaused");
+    }
+    return t("voice.wakeLocalActive", { phrase: props.wakePhrase });
+  }
+  return props.wakeSupported
+    ? t("voice.wakePrefer", { phrase: props.wakePhrase })
+    : t("voice.wakeUnavailable");
+});
+
+const showMicRecovery = computed(
+  () =>
+    props.nativeApp &&
+    props.modelInstalled &&
+    (props.wakeState === "unavailable" ||
+      props.state === "error" ||
+      props.state === "unavailable"),
+);
+
+function formatPermission(value: PermissionState | "unsupported" | undefined) {
+  switch (value) {
+    case "granted":
+      return t("voice.troubleshooting.permGranted");
+    case "denied":
+      return t("voice.troubleshooting.permDenied");
+    case "prompt":
+      return t("voice.troubleshooting.permPrompt");
+    default:
+      return t("voice.troubleshooting.permUnknown");
+  }
+}
+
+const wakeEngineLabel = computed(() => {
+  if (props.wakeEngine === "local-whisper") {
+    return t("voice.troubleshooting.engineLocalWhisper", {
+      state: props.wakeState || "listening",
+    });
+  }
+  if (props.wakeEngine === "web-speech") {
+    return t("voice.troubleshooting.engineWebSpeech");
+  }
+  return t("voice.troubleshooting.engineUnavailable");
 });
 </script>
 
@@ -138,16 +243,28 @@ const unavailableDetail = computed(() => {
       class="voice-wave mb-1.5 flex min-h-[1.75rem] items-center justify-center gap-0.5 overflow-hidden rounded-lg border border-slate-100 bg-slate-50 px-2 short:mb-1 short:min-h-[1.35rem] sm:mb-2 sm:min-h-[2.25rem]"
       :class="{
         'voice-wave-active':
-          agentStatus === 'listening' || agentStatus === 'responding',
+          !useLiveMeter &&
+          (agentStatus === 'listening' || agentStatus === 'responding'),
       }"
-      role="img"
-      :aria-label="agentStatusLabel"
+      role="meter"
+      aria-valuemin="0"
+      aria-valuemax="100"
+      :aria-valuenow="micLevel"
+      :aria-label="t('voice.micLevelAria', { level: micLevel })"
+      data-testid="mic-level-meter"
     >
       <span
         v-for="bar in waveformBars"
         :key="bar"
-        class="voice-wave-bar h-1.5 w-0.5 rounded-full bg-cyan-800/60"
-        :style="{ '--bar-index': bar }"
+        class="voice-wave-bar h-1.5 w-0.5 rounded-full transition-transform duration-75"
+        :class="
+          speechActive || agentStatus === 'listening'
+            ? 'bg-rose-600/80'
+            : micLevel > 4
+              ? 'bg-cyan-700'
+              : 'bg-cyan-800/45'
+        "
+        :style="barStyle(bar)"
         aria-hidden="true"
       ></span>
     </div>
@@ -202,6 +319,24 @@ const unavailableDetail = computed(() => {
       >
         {{ t("voice.browserPrepareNote") }}
       </p>
+      <div v-if="showMicRecovery" class="mt-1.5 flex flex-wrap gap-1.5">
+        <button
+          class="min-h-7 rounded border border-amber-400 bg-white px-2 text-[0.68rem] font-bold text-amber-950 hover:bg-amber-100 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-cyan-800"
+          type="button"
+          data-testid="retry-wake"
+          @click="emit('retryWake')"
+        >
+          {{ t("voice.retryWake") }}
+        </button>
+        <button
+          class="min-h-7 rounded border border-amber-400 bg-white px-2 text-[0.68rem] font-bold text-amber-950 hover:bg-amber-100 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-cyan-800"
+          type="button"
+          data-testid="open-mic-settings"
+          @click="emit('openSettings', 'microphone')"
+        >
+          {{ t("voice.openMicSettings") }}
+        </button>
+      </div>
     </div>
 
     <div v-if="needsModelAction || modelBusy" class="flex flex-col gap-1.5">
@@ -277,12 +412,94 @@ const unavailableDetail = computed(() => {
       {{ t("voice.talk") }}
     </button>
     <p class="mb-0 mt-1.5 text-[0.65rem] leading-4 text-slate-500 short-xs:line-clamp-2">
-      {{
-        wakeSupported
-          ? t("voice.wakePrefer", { phrase: wakePhrase })
-          : t("voice.wakeUnavailable")
-      }}
-      {{ " " }}{{ t("voice.escEnds") }}
+      {{ wakeHintText }}{{ " " }}{{ t("voice.escEnds") }}
     </p>
+
+    <details
+      class="mt-2 rounded-lg border border-slate-200 bg-slate-50/70 px-2.5 py-1.5 text-[0.68rem]"
+      data-testid="troubleshooting-section"
+    >
+      <summary
+        class="cursor-pointer select-none font-semibold text-slate-700 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-cyan-800"
+        data-testid="troubleshooting-toggle"
+        @click="emit('refreshDiagnostics')"
+      >
+        {{ t("voice.troubleshooting.title") }}
+      </summary>
+      <div class="mt-2 space-y-1 text-[0.68rem] leading-4 text-slate-700" data-testid="troubleshooting-panel">
+        <div class="flex items-center justify-between gap-2">
+          <span class="text-slate-500">{{ t("voice.troubleshooting.micPermission") }}</span>
+          <strong class="truncate text-right text-slate-800">
+            {{ formatPermission(diagnostics?.micPermission) }}
+          </strong>
+        </div>
+        <div class="flex items-center justify-between gap-2">
+          <span class="text-slate-500">{{ t("voice.troubleshooting.cameraPermission") }}</span>
+          <strong class="truncate text-right text-slate-800">
+            {{ formatPermission(diagnostics?.cameraPermission) }}
+          </strong>
+        </div>
+        <div class="flex items-center justify-between gap-2">
+          <span class="text-slate-500">{{ t("voice.troubleshooting.activeMic") }}</span>
+          <strong class="max-w-[58%] truncate text-right text-slate-800" :title="diagnostics?.activeMic || ''">
+            {{ diagnostics?.activeMic || t("voice.troubleshooting.noneDetected") }}
+          </strong>
+        </div>
+        <div class="flex items-center justify-between gap-2">
+          <span class="text-slate-500">{{ t("voice.troubleshooting.activeCamera") }}</span>
+          <strong class="max-w-[58%] truncate text-right text-slate-800" :title="diagnostics?.activeCamera || ''">
+            {{ diagnostics?.activeCamera || t("voice.troubleshooting.noneDetected") }}
+          </strong>
+        </div>
+        <div class="flex items-center justify-between gap-2">
+          <span class="text-slate-500">{{ t("voice.troubleshooting.modelStatus") }}</span>
+          <strong class="max-w-[58%] truncate text-right text-slate-800">{{ modelStatusLabel }}</strong>
+        </div>
+        <div class="flex items-center justify-between gap-2">
+          <span class="text-slate-500">{{ t("voice.troubleshooting.wakeEngine") }}</span>
+          <strong class="max-w-[58%] truncate text-right text-slate-800">{{ wakeEngineLabel }}</strong>
+        </div>
+        <div v-if="diagnostics?.lastError" class="rounded border border-rose-200 bg-rose-50 px-2 py-1 text-[0.65rem] text-rose-900">
+          <span class="font-semibold">{{ t("voice.troubleshooting.lastError") }}:</span>
+          <span class="ml-1 break-all">{{ diagnostics.lastError }}</span>
+        </div>
+        <div class="flex flex-wrap gap-1 pt-1">
+          <button
+            class="min-h-6 rounded border border-slate-300 bg-white px-2 text-[0.65rem] font-semibold text-slate-700 hover:bg-slate-100"
+            type="button"
+            data-testid="diag-refresh"
+            @click="emit('refreshDiagnostics')"
+          >
+            {{ t("voice.troubleshooting.refresh") }}
+          </button>
+          <button
+            class="min-h-6 rounded border border-slate-300 bg-white px-2 text-[0.65rem] font-semibold text-slate-700 hover:bg-slate-100"
+            type="button"
+            data-testid="diag-retry-camera"
+            @click="emit('retryCamera')"
+          >
+            {{ t("voice.troubleshooting.retryCamera") }}
+          </button>
+          <button
+            v-if="nativeApp"
+            class="min-h-6 rounded border border-slate-300 bg-white px-2 text-[0.65rem] font-semibold text-slate-700 hover:bg-slate-100"
+            type="button"
+            data-testid="diag-camera-settings"
+            @click="emit('openSettings', 'camera')"
+          >
+            {{ t("voice.troubleshooting.openCameraSettings") }}
+          </button>
+          <button
+            v-if="nativeApp"
+            class="min-h-6 rounded border border-slate-300 bg-white px-2 text-[0.65rem] font-semibold text-slate-700 hover:bg-slate-100"
+            type="button"
+            data-testid="diag-mic-settings"
+            @click="emit('openSettings', 'microphone')"
+          >
+            {{ t("voice.troubleshooting.openMicSettings") }}
+          </button>
+        </div>
+      </div>
+    </details>
   </section>
 </template>

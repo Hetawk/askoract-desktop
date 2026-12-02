@@ -15,6 +15,7 @@ export type AgentUiStatusInput = {
   voiceState: VoiceSessionState;
   feedbackLoading: boolean;
   assistantSpeaking: boolean;
+  wakeUnavailable?: boolean;
 };
 
 /**
@@ -23,12 +24,13 @@ export type AgentUiStatusInput = {
  * Localized labels are resolved in the UI via i18n (`agentStatusLabel`).
  */
 export function resolveAgentUiStatus(input: AgentUiStatusInput): AgentUiStatus {
-  const { voiceState, feedbackLoading, assistantSpeaking } = input;
+  const { voiceState, feedbackLoading, assistantSpeaking, wakeUnavailable } = input;
 
   if (
     voiceState === "error" ||
     voiceState === "unavailable" ||
-    voiceState === "model_missing"
+    voiceState === "model_missing" ||
+    wakeUnavailable
   ) {
     return "unavailable";
   }

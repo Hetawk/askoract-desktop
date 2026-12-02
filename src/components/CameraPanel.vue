@@ -1,9 +1,11 @@
 <script setup lang="ts">
+import { isTauri } from "@tauri-apps/api/core";
 import { computed, onMounted, onUnmounted, ref, watch } from "vue";
 import { useI18n } from "vue-i18n";
 import {
   cameraErrorMessage,
   cameraQualityLabel,
+  cameraShortErrorMessage,
   cameraStateLabel,
   type CameraErrorCode,
 } from "../i18n";
@@ -15,11 +17,20 @@ import {
   startCameraStream,
   stopMediaStream,
 } from "../services/camera";
+import { openPrivacySettings } from "../services/voice";
 import type {
   CameraQualityCue,
   CameraSessionState,
   CameraStillFrame,
 } from "../types/camera";
+
+export type CameraDiagnosticsEvent = {
+  state: CameraSessionState;
+  errorCode: CameraErrorCode | null;
+  rawErrorName: string;
+  rawErrorMessage: string;
+  activeDeviceLabel: string;
+};
 
 const props = withDefaults(
   defineProps<{
@@ -41,12 +52,18 @@ const props = withDefaults(
 const emit = defineEmits<{
   qualityCue: [cue: CameraQualityCue | null];
   stateChange: [state: CameraSessionState];
+  diagnostics: [info: CameraDiagnosticsEvent];
 }>();
 
 const { t } = useI18n();
+const nativeApp = isTauri();
 const state = ref<CameraSessionState>("off");
 const errorCode = ref<CameraErrorCode | null>(null);
+const rawErrorName = ref("");
+const rawErrorMessage = ref("");
+const activeDeviceLabel = ref("");
 const captureFailed = ref(false);
+const streamEnded = ref(false);
 const videoRef = ref<HTMLVideoElement | null>(null);
 const lastStill = ref<CameraStillFrame | null>(null);
 const streamRef = ref<MediaStream | null>(null);
@@ -58,7 +75,15 @@ const errorMessage = computed(() => {
   if (captureFailed.value) {
     return t("camera.captureFailed");
   }
-  return errorCode.value ? cameraErrorMessage(t, errorCode.value) : "";
+  if (streamEnded.value) {
+    return t("camera.streamEnded");
+  }
+  if (!errorCode.value) {
+    return "";
+  }
+  return props.variant === "circle"
+    ? cameraShortErrorMessage(t, errorCode.value)
+    : cameraErrorMessage(t, errorCode.value);
 });
 const qualityLabelText = computed(() =>
   lastStill.value ? cameraQualityLabel(t, lastStill.value.quality.level) : "",
@@ -75,6 +100,22 @@ const captureEnabled = computed(() =>
     state: state.value,
     hasLiveStream: Boolean(streamRef.value),
   }),
+);
+const showErrorBanner = computed(
+  () =>
+    Boolean(errorMessage.value) &&
+    (props.variant === "panel" ||
+      state.value === "denied" ||
+      state.value === "error" ||
+      state.value === "unavailable"),
+);
+const showOpenSettingsButton = computed(
+  () =>
+    nativeApp &&
+    (state.value === "denied" || errorCode.value === "inUse"),
+);
+const isRetryState = computed(
+  () => state.value === "error" || state.value === "denied",
 );
 
 const liveStatusText = computed(() => {
@@ -94,8 +135,23 @@ const liveStatusText = computed(() => {
   }
 });
 
+function emitDiagnostics() {
+  emit("diagnostics", {
+    state: state.value,
+    errorCode: errorCode.value,
+    rawErrorName: rawErrorName.value,
+    rawErrorMessage: rawErrorMessage.value,
+    activeDeviceLabel: activeDeviceLabel.value,
+  });
+}
+
 watch(state, (next) => {
   emit("stateChange", next);
+  emitDiagnostics();
+});
+
+watch([errorCode, rawErrorName, activeDeviceLabel], () => {
+  emitDiagnostics();
 });
 
 watch(
@@ -106,6 +162,7 @@ watch(
 );
 
 onMounted(() => {
+  emitDiagnostics();
   if (props.autoStart) {
     void startCamera({ allowAutoStart: true });
   }
@@ -134,12 +191,30 @@ function teardownStream() {
 
 function attachStream(stream: MediaStream) {
   streamRef.value = stream;
+  const videoTrack = stream.getVideoTracks()[0];
+  if (videoTrack) {
+    if (videoTrack.label) {
+      activeDeviceLabel.value = videoTrack.label;
+    }
+    videoTrack.addEventListener("ended", () => {
+      if (!mounted || state.value !== "live") {
+        return;
+      }
+      clearSnapshotTimer();
+      teardownStream();
+      streamEnded.value = true;
+      errorCode.value = "generic";
+      rawErrorName.value = "TrackEnded";
+      rawErrorMessage.value = "Video track ended";
+      state.value = "error";
+    });
+  }
   const video = videoRef.value;
   if (!video) {
     return;
   }
   video.srcObject = stream;
-  void video.play().catch(() => {
+  void video.play()?.catch(() => {
     // Autoplay with muted video is usually allowed; surface failures via stop.
   });
 }
@@ -182,7 +257,10 @@ async function startCamera(opts: { allowAutoStart?: boolean } = {}) {
     return;
   }
   errorCode.value = null;
+  rawErrorName.value = "";
+  rawErrorMessage.value = "";
   captureFailed.value = false;
+  streamEnded.value = false;
   state.value = "requesting";
   teardownStream();
   clearSnapshotTimer();
@@ -195,12 +273,17 @@ async function startCamera(opts: { allowAutoStart?: boolean } = {}) {
     return;
   }
   if (!result.ok) {
-    state.value = result.state;
     errorCode.value = result.errorCode;
+    rawErrorName.value = result.rawErrorName ?? "";
+    rawErrorMessage.value = result.rawErrorMessage ?? "";
+    state.value = result.state;
     emit("qualityCue", null);
     return;
   }
 
+  if (result.activeDeviceLabel) {
+    activeDeviceLabel.value = result.activeDeviceLabel;
+  }
   attachStream(result.stream);
   state.value = "live";
   window.setTimeout(() => {
@@ -219,19 +302,34 @@ function stopCamera() {
   teardownStream();
   state.value = "off";
   errorCode.value = null;
+  rawErrorName.value = "";
+  rawErrorMessage.value = "";
   captureFailed.value = false;
+  streamEnded.value = false;
 }
 
 function clearStill() {
   lastStill.value = null;
   emit("qualityCue", null);
 }
+
+async function openCameraSettings() {
+  try {
+    await openPrivacySettings("camera");
+  } catch {
+    // Ignore if unavailable outside desktop OS.
+  }
+}
+
+defineExpose({
+  retryCamera: () => startCamera(),
+});
 </script>
 
 <template>
   <section
     class="camera-panel"
-    :class="variant === 'circle' ? 'camera-panel-circle' : 'shrink-0 rounded-xl border border-slate-200 bg-white p-4 shadow-sm sm:p-5'"
+    :class="variant === 'circle' ? 'camera-panel-circle max-w-full' : 'shrink-0 rounded-xl border border-slate-200 bg-white p-4 shadow-sm sm:p-5'"
     aria-labelledby="camera-title"
   >
     <div v-if="variant === 'panel'" class="mb-3 flex items-start justify-between gap-3">
@@ -283,20 +381,20 @@ function clearStill() {
         ></video>
         <div
           v-if="!previewActive"
-          class="flex h-full w-full flex-col items-center justify-center gap-1 bg-gradient-to-br from-slate-900 via-slate-800 to-slate-900 px-2 text-center"
+          class="flex h-full w-full flex-col items-center justify-center gap-0.5 bg-gradient-to-br from-slate-900 via-slate-800 to-slate-900 px-2 text-center"
           :class="variant === 'circle' ? 'absolute inset-0' : 'h-36 sm:h-40'"
           role="img"
           :aria-label="statusLabel"
         >
           <p
             class="mb-0 font-semibold text-slate-100"
-            :class="variant === 'circle' ? 'text-[0.65rem]' : 'text-xs sm:text-sm'"
+            :class="variant === 'circle' ? 'text-[0.62rem] leading-3' : 'text-xs sm:text-sm'"
           >
             {{ statusLabel }}
           </p>
           <p
             v-if="state === 'denied' || state === 'unavailable'"
-            class="mb-0 px-1 text-[0.6rem] leading-3 text-slate-400"
+            class="mb-0 px-1 text-[0.55rem] leading-3 text-slate-400"
           >
             {{ state === "denied" ? t("camera.permissionNeeded") : t("camera.noCameraFound") }}
           </p>
@@ -327,10 +425,11 @@ function clearStill() {
       </p>
 
       <p
-        v-if="errorMessage && (variant === 'panel' || state === 'denied' || state === 'error' || state === 'unavailable')"
-        class="mb-0 max-w-sm rounded-md bg-rose-50 px-3 py-2 text-center text-xs text-rose-800"
-        :class="variant === 'circle' ? 'sr-only' : ''"
+        v-if="showErrorBanner"
+        class="mb-0 max-w-full rounded-md border border-rose-200 bg-rose-50 px-2.5 py-1 text-center text-rose-900"
+        :class="variant === 'circle' ? 'max-w-[26rem] text-[0.68rem] leading-4' : 'max-w-sm px-3 py-2 text-xs'"
         role="alert"
+        data-testid="camera-error-message"
       >
         {{ errorMessage }}
       </p>
@@ -355,7 +454,23 @@ function clearStill() {
           data-testid="start-camera"
           @click="startCamera()"
         >
-          {{ state === "requesting" ? t("camera.starting") : t("camera.turnOn") }}
+          {{
+            state === "requesting"
+              ? t("camera.starting")
+              : isRetryState
+                ? t("camera.retry")
+                : t("camera.turnOn")
+          }}
+        </button>
+        <button
+          v-if="showOpenSettingsButton"
+          class="rounded-md border border-slate-300 bg-white font-bold text-slate-800 transition-colors hover:bg-slate-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-cyan-800"
+          :class="variant === 'circle' ? 'min-h-8 px-2.5 text-[0.65rem]' : 'min-h-10 px-3 py-2 text-xs'"
+          type="button"
+          data-testid="open-camera-settings"
+          @click="openCameraSettings"
+        >
+          {{ t("camera.openSettings") }}
         </button>
         <button
           v-if="variant === 'panel'"

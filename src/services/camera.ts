@@ -7,14 +7,23 @@ import type {
 } from "../types/camera";
 
 export type CameraStartResult =
-  | { ok: true; stream: MediaStream }
+  | { ok: true; stream: MediaStream; activeDeviceLabel?: string }
   | {
       ok: false;
       state: Extract<CameraSessionState, "denied" | "unavailable" | "error">;
       errorCode: CameraErrorCode;
+      rawErrorName?: string;
+      rawErrorMessage?: string;
       /** English fallback for logs/tests; UI prefers `errorCode` + i18n. */
       message: string;
     };
+
+export type MediaDeviceDiagnostics = {
+  cameraPermission: PermissionState | "unsupported";
+  micPermission: PermissionState | "unsupported";
+  cameras: string[];
+  mics: string[];
+};
 
 export function isCameraApiAvailable(): boolean {
   return (
@@ -24,15 +33,28 @@ export function isCameraApiAvailable(): boolean {
   );
 }
 
+export function extractCameraErrorDetails(error: unknown): {
+  name: string;
+  message: string;
+} {
+  if (typeof error !== "object" || error === null) {
+    return { name: "", message: "" };
+  }
+  const errObj = error as { name?: unknown; message?: unknown };
+  return {
+    name: errObj.name ? String(errObj.name) : "",
+    message: errObj.message ? String(errObj.message) : "",
+  };
+}
+
 export function describeCameraError(error: unknown): {
   state: Extract<CameraSessionState, "denied" | "unavailable" | "error">;
   errorCode: CameraErrorCode;
+  rawErrorName: string;
+  rawErrorMessage: string;
   message: string;
 } {
-  const name =
-    typeof error === "object" && error !== null && "name" in error
-      ? String((error as { name: unknown }).name)
-      : "";
+  const { name, message: rawErrorMessage } = extractCameraErrorDetails(error);
 
   switch (name) {
     case "NotAllowedError":
@@ -40,6 +62,8 @@ export function describeCameraError(error: unknown): {
       return {
         state: "denied",
         errorCode: "denied",
+        rawErrorName: name,
+        rawErrorMessage,
         message:
           "Camera permission was denied. Allow AskOrAct Desktop in System Settings, then turn the camera back on.",
       };
@@ -48,6 +72,8 @@ export function describeCameraError(error: unknown): {
       return {
         state: "unavailable",
         errorCode: "notFound",
+        rawErrorName: name,
+        rawErrorMessage,
         message: "No camera was found on this workstation.",
       };
     case "NotReadableError":
@@ -55,24 +81,33 @@ export function describeCameraError(error: unknown): {
       return {
         state: "error",
         errorCode: "inUse",
+        rawErrorName: name,
+        rawErrorMessage,
         message: "The camera could not be opened. Another application may be using it.",
       };
     case "OverconstrainedError":
+    case "ConstraintNotSatisfiedError":
       return {
         state: "error",
         errorCode: "overconstrained",
+        rawErrorName: name,
+        rawErrorMessage,
         message: "No camera matched the requested preview settings.",
       };
     case "SecurityError":
       return {
         state: "denied",
         errorCode: "security",
+        rawErrorName: name,
+        rawErrorMessage,
         message: "Camera access is blocked in this runtime. Use the desktop app or localhost preview.",
       };
     default:
       return {
         state: "error",
         errorCode: "generic",
+        rawErrorName: name || "UnknownError",
+        rawErrorMessage,
         message: "Camera preview failed. Check device connection and permissions.",
       };
   }
@@ -124,36 +159,158 @@ export function stopMediaStream(stream: MediaStream | null | undefined): void {
   });
 }
 
-export async function startCameraStream(): Promise<CameraStartResult> {
-  if (!isCameraApiAvailable()) {
-    return {
-      ok: false,
-      state: "unavailable",
-      errorCode: "unavailable",
-      message:
-        "Camera preview is unavailable in this runtime. Use AskOrAct Desktop or a localhost browser preview.",
-    };
-  }
+const PREFERRED_VIDEO_CONSTRAINTS: MediaStreamConstraints = {
+  audio: false,
+  video: {
+    facingMode: "user",
+    width: { ideal: 960 },
+    height: { ideal: 540 },
+  },
+};
 
+const BASIC_VIDEO_CONSTRAINTS: MediaStreamConstraints = {
+  audio: false,
+  video: true,
+};
+
+/** Delays used when the WebView2 permission grant is still racing the first request. */
+const CAMERA_RETRY_DELAYS_MS = [250, 600, 1200] as const;
+
+function sleep(ms: number): Promise<void> {
+  return new Promise((resolve) => {
+    window.setTimeout(resolve, ms);
+  });
+}
+
+/** Only the permission race is auto-retried; device-busy errors surface immediately with Retry. */
+function isRetryableCameraFailure(name: string): boolean {
+  return name === "NotAllowedError" || name === "PermissionDeniedError";
+}
+
+async function requestCameraOnce(
+  constraints: MediaStreamConstraints,
+): Promise<CameraStartResult> {
   try {
-    const stream = await navigator.mediaDevices.getUserMedia({
-      audio: false,
-      video: {
-        facingMode: "user",
-        width: { ideal: 960 },
-        height: { ideal: 540 },
-      },
-    });
-    return { ok: true, stream };
+    const stream = await navigator.mediaDevices.getUserMedia(constraints);
+    const activeDeviceLabel = stream.getVideoTracks()[0]?.label || undefined;
+    return { ok: true, stream, activeDeviceLabel };
   } catch (error) {
     const described = describeCameraError(error);
     return {
       ok: false,
       state: described.state,
       errorCode: described.errorCode,
+      rawErrorName: described.rawErrorName,
+      rawErrorMessage: described.rawErrorMessage,
       message: described.message,
     };
   }
+}
+
+export async function startCameraStream(): Promise<CameraStartResult> {
+  if (!isCameraApiAvailable()) {
+    return {
+      ok: false,
+      state: "unavailable",
+      errorCode: "unavailable",
+      rawErrorName: "Unavailable",
+      rawErrorMessage: "navigator.mediaDevices.getUserMedia is not available",
+      message:
+        "Camera preview is unavailable in this runtime. Use AskOrAct Desktop or a localhost browser preview.",
+    };
+  }
+
+  let lastFailure: Extract<CameraStartResult, { ok: false }> | null = null;
+
+  for (let attempt = 0; attempt <= CAMERA_RETRY_DELAYS_MS.length; attempt += 1) {
+    if (attempt > 0) {
+      await sleep(CAMERA_RETRY_DELAYS_MS[attempt - 1]);
+    }
+
+    let result = await requestCameraOnce(PREFERRED_VIDEO_CONSTRAINTS);
+    if (
+      !result.ok &&
+      (result.rawErrorName === "OverconstrainedError" ||
+        result.rawErrorName === "ConstraintNotSatisfiedError" ||
+        result.rawErrorName === "NotFoundError")
+    ) {
+      result = await requestCameraOnce(BASIC_VIDEO_CONSTRAINTS);
+    }
+
+    if (result.ok) {
+      return result;
+    }
+
+    lastFailure = result;
+    console.warn("[camera] getUserMedia failed", {
+      attempt: attempt + 1,
+      errorName: result.rawErrorName,
+      errorMessage: result.rawErrorMessage,
+    });
+
+    if (!isRetryableCameraFailure(result.rawErrorName ?? "")) {
+      break;
+    }
+  }
+
+  return (
+    lastFailure ?? {
+      ok: false,
+      state: "error",
+      errorCode: "generic",
+      rawErrorName: "UnknownError",
+      rawErrorMessage: "",
+      message: "Camera preview failed. Check device connection and permissions.",
+    }
+  );
+}
+
+async function queryPermissionState(
+  name: "camera" | "microphone",
+): Promise<PermissionState | "unsupported"> {
+  if (typeof navigator === "undefined" || !navigator.permissions?.query) {
+    return "unsupported";
+  }
+  try {
+    const result = await navigator.permissions.query({
+      name: name as PermissionName,
+    });
+    return result.state;
+  } catch {
+    return "unsupported";
+  }
+}
+
+export async function probeMediaDeviceDiagnostics(): Promise<MediaDeviceDiagnostics> {
+  const [cameraPermission, micPermission] = await Promise.all([
+    queryPermissionState("camera"),
+    queryPermissionState("microphone"),
+  ]);
+
+  const cameras: string[] = [];
+  const mics: string[] = [];
+  if (typeof navigator !== "undefined" && navigator.mediaDevices?.enumerateDevices) {
+    try {
+      const devices = await navigator.mediaDevices.enumerateDevices();
+      for (const dev of devices) {
+        const label = dev.label?.trim();
+        if (dev.kind === "videoinput") {
+          cameras.push(label || `Camera (${cameras.length + 1})`);
+        } else if (dev.kind === "audioinput") {
+          mics.push(label || `Microphone (${mics.length + 1})`);
+        }
+      }
+    } catch {
+      // Leave empty if enumeration is blocked.
+    }
+  }
+
+  return {
+    cameraPermission,
+    micPermission,
+    cameras,
+    mics,
+  };
 }
 
 /**

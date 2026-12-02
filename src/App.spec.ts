@@ -314,6 +314,42 @@ describe("AskOrAct conversation workstation", () => {
     expect(wrapper.text()).not.toContain("Wake listening paused");
   });
 
+  it("renders a real mic-level meter and collapsible Troubleshooting surface", async () => {
+    const wrapper = mountWithI18n(VoicePanel, {
+      props: {
+        state: "idle",
+        errorMessage: "",
+        agentStatus: "ready",
+        agentStatusLabel: "Say Hey AskOrAct",
+        nativeApp: true,
+        micLevel: 42,
+        speechActive: true,
+        wakeEngine: "local-whisper",
+        wakeState: "listening",
+        modelInstalled: true,
+        diagnostics: {
+          micPermission: "granted",
+          cameraPermission: "granted",
+          activeMic: "USB 4K Mic",
+          activeCamera: "USB 4K Camera",
+          wakeEngine: "local-whisper",
+          wakeState: "listening",
+          lastError: "NotReadableError: Device in use",
+        },
+      },
+    });
+
+    const meter = wrapper.get('[data-testid="mic-level-meter"]');
+    expect(meter.attributes("role")).toBe("meter");
+    expect(meter.attributes("aria-valuenow")).toBe("42");
+
+    expect(wrapper.get('[data-testid="troubleshooting-toggle"]').text()).toBe("Troubleshooting");
+    expect(wrapper.text()).toContain("USB 4K Mic");
+    expect(wrapper.text()).toContain("USB 4K Camera");
+    expect(wrapper.text()).toContain("Local Whisper");
+    expect(wrapper.text()).toContain("NotReadableError: Device in use");
+  });
+
   it("stacks review cards so their content stays readable in the tools panel", () => {
     const wrapper = mountWithI18n(ReviewPanels);
     expect(wrapper.get("div.grid").classes()).toContain("grid-cols-1");

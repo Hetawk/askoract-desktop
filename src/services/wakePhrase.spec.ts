@@ -15,10 +15,13 @@ describe("wake phrase matching", () => {
     expect(normalizeForWakeMatch("Hey, AskOrAct!")).toBe("hey askoract");
   });
 
-  it("detects the default wake phrase in continuous speech", () => {
+  it("detects the default wake phrase and common tiny-model variants", () => {
     expect(
       transcriptContainsWakePhrase("please wait hey askoract can you help", DEFAULT_WAKE_PHRASE),
     ).toBe(true);
+    expect(transcriptContainsWakePhrase("Hey ask or act, what should we check?", DEFAULT_WAKE_PHRASE)).toBe(true);
+    expect(transcriptContainsWakePhrase("Hey ask-o-react", DEFAULT_WAKE_PHRASE)).toBe(true);
+    expect(transcriptContainsWakePhrase("A ask or act", DEFAULT_WAKE_PHRASE)).toBe(true);
     expect(transcriptContainsWakePhrase("hello there", DEFAULT_WAKE_PHRASE)).toBe(false);
   });
 
@@ -85,6 +88,58 @@ describe("WakePhraseListener status stability", () => {
     expect(statuses).toEqual([true, true]);
 
     listener.stop();
+    expect(statuses[statuses.length - 1]).toBe(false);
+  });
+
+  it("stops restarting after a persistent network engine error", () => {
+    vi.useFakeTimers();
+    const instances: SpeechRecognitionLike[] = [];
+
+    class FakeRecognition implements SpeechRecognitionLike {
+      continuous = false;
+      interimResults = false;
+      lang = "";
+      maxAlternatives = 1;
+      onresult: SpeechRecognitionLike["onresult"] = null;
+      onerror: SpeechRecognitionLike["onerror"] = null;
+      onend: SpeechRecognitionLike["onend"] = null;
+      start = vi.fn(() => {
+        /* started */
+      });
+      stop = vi.fn();
+      abort = vi.fn();
+
+      constructor() {
+        instances.push(this);
+      }
+    }
+
+    Object.defineProperty(window, "SpeechRecognition", {
+      configurable: true,
+      writable: true,
+      value: FakeRecognition,
+    });
+
+    const errors: string[] = [];
+    const statuses: boolean[] = [];
+    const listener = new WakePhraseListener({
+      phrase: DEFAULT_WAKE_PHRASE,
+      onWake: () => undefined,
+      onError: (message) => {
+        errors.push(message);
+      },
+      onStatus: (listening) => {
+        statuses.push(listening);
+      },
+    });
+
+    expect(listener.start()).toBe(true);
+    instances[0].onerror?.({ error: "network" });
+    instances[0].onend?.();
+    vi.advanceTimersByTime(500);
+
+    expect(errors.some((msg) => /network/i.test(msg))).toBe(true);
+    expect(instances).toHaveLength(1);
     expect(statuses[statuses.length - 1]).toBe(false);
   });
 });

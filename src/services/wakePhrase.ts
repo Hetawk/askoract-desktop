@@ -56,6 +56,30 @@ export function normalizeForWakeMatch(text: string): string {
     .trim();
 }
 
+const DEFAULT_WAKE_VARIANTS = [
+  "hey askoract",
+  "hey ask or act",
+  "hey ask o react",
+  "hey ask react",
+  "hey ask o act",
+  "hey ask correct",
+  "hey ask for act",
+  "hey ask our act",
+  "hey ask a act",
+  "hey ask all act",
+  "hey as correct",
+  "hey escoract",
+  "hey oscar act",
+  "a askoract",
+  "a ask or act",
+  "hi askoract",
+  "hi ask or act",
+  "ok askoract",
+  "ok ask or act",
+  "okay askoract",
+  "okay ask or act",
+];
+
 export function transcriptContainsWakePhrase(
   transcript: string,
   phrase: string = resolveWakePhrase(),
@@ -65,7 +89,13 @@ export function transcriptContainsWakePhrase(
     return false;
   }
   const needle = normalizeForWakeMatch(phrase) || DEFAULT_WAKE_PHRASE_NORMALIZED;
-  return haystack.includes(needle);
+  if (haystack.includes(needle)) {
+    return true;
+  }
+  if (needle === DEFAULT_WAKE_PHRASE_NORMALIZED) {
+    return DEFAULT_WAKE_VARIANTS.some((variant) => haystack.includes(variant));
+  }
+  return false;
 }
 
 export type WakePhraseListenerOptions = {
@@ -148,6 +178,17 @@ export class WakePhraseListener {
         this.onStatus?.(false);
         this.onError?.(
           "Microphone permission is required to hear the wake phrase. Use Talk as a fallback.",
+        );
+        return;
+      }
+      // Web Speech needs a network engine; persistent network failures should not
+      // spin forever (common in Tauri WebView2). Talk remains the fallback.
+      if (code === "network" || code === "service-not-allowed") {
+        this.shouldRun = false;
+        this.running = false;
+        this.onStatus?.(false);
+        this.onError?.(
+          `Wake listening unavailable (${code}). Use Talk, or the desktop app local Whisper wake.`,
         );
         return;
       }

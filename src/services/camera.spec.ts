@@ -9,6 +9,7 @@ import {
   canStopCamera,
   describeCameraError,
   isCameraApiAvailable,
+  startCameraStream,
 } from "./camera";
 
 function makeImageData(
@@ -94,12 +95,87 @@ describe("camera error mapping", () => {
   it("maps permission denial to denied", () => {
     const result = describeCameraError({ name: "NotAllowedError" });
     expect(result.state).toBe("denied");
+    expect(result.rawErrorName).toBe("NotAllowedError");
     expect(result.message).toMatch(/permission was denied/i);
   });
 
   it("maps missing devices to unavailable", () => {
     const result = describeCameraError({ name: "NotFoundError" });
     expect(result.state).toBe("unavailable");
+  });
+
+  it("maps NotReadableError to inUse with exact raw error name", () => {
+    const result = describeCameraError({
+      name: "NotReadableError",
+      message: "Device in use",
+    });
+    expect(result.state).toBe("error");
+    expect(result.errorCode).toBe("inUse");
+    expect(result.rawErrorName).toBe("NotReadableError");
+    expect(result.rawErrorMessage).toBe("Device in use");
+  });
+
+  it("falls back to basic video:true when OverconstrainedError occurs", async () => {
+    const originalMediaDevices = Object.getOwnPropertyDescriptor(navigator, "mediaDevices");
+    const fakeTrack = { label: "USB 4K Camera", stop: vi.fn() };
+    const fakeStream = {
+      getTracks: () => [fakeTrack],
+      getVideoTracks: () => [fakeTrack],
+    } as unknown as MediaStream;
+    const getUserMedia = vi
+      .fn()
+      .mockRejectedValueOnce(Object.assign(new Error("constraints"), { name: "OverconstrainedError" }))
+      .mockResolvedValueOnce(fakeStream);
+    Object.defineProperty(navigator, "mediaDevices", {
+      configurable: true,
+      value: { getUserMedia },
+    });
+
+    try {
+      const result = await startCameraStream();
+      expect(result.ok).toBe(true);
+      expect(getUserMedia).toHaveBeenCalledTimes(2);
+      expect(getUserMedia).toHaveBeenNthCalledWith(2, { audio: false, video: true });
+    } finally {
+      if (originalMediaDevices) {
+        Object.defineProperty(navigator, "mediaDevices", originalMediaDevices);
+      } else {
+        Reflect.deleteProperty(navigator, "mediaDevices");
+      }
+    }
+  });
+
+  it("retries NotAllowedError so WebView2 SetPermissionState can finish", async () => {
+    vi.useFakeTimers();
+    const originalMediaDevices = Object.getOwnPropertyDescriptor(navigator, "mediaDevices");
+    const fakeTrack = { label: "USB Camera", stop: vi.fn() };
+    const fakeStream = {
+      getTracks: () => [fakeTrack],
+      getVideoTracks: () => [fakeTrack],
+    } as unknown as MediaStream;
+    const getUserMedia = vi
+      .fn()
+      .mockRejectedValueOnce(Object.assign(new Error("Permission denied"), { name: "NotAllowedError" }))
+      .mockResolvedValueOnce(fakeStream);
+    Object.defineProperty(navigator, "mediaDevices", {
+      configurable: true,
+      value: { getUserMedia },
+    });
+
+    try {
+      const pending = startCameraStream();
+      await vi.advanceTimersByTimeAsync(250);
+      const result = await pending;
+      expect(result.ok).toBe(true);
+      expect(getUserMedia).toHaveBeenCalledTimes(2);
+    } finally {
+      vi.useRealTimers();
+      if (originalMediaDevices) {
+        Object.defineProperty(navigator, "mediaDevices", originalMediaDevices);
+      } else {
+        Reflect.deleteProperty(navigator, "mediaDevices");
+      }
+    }
   });
 });
 

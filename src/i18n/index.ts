@@ -143,6 +143,13 @@ export function cameraErrorMessage(
   return t(`camera.errors.${code}`);
 }
 
+export function cameraShortErrorMessage(
+  t: TranslateFn,
+  code: CameraErrorCode,
+): string {
+  return t(`camera.shortErrors.${code}`);
+}
+
 /**
  * Localized "could not install/download" text with the real reason (stable
  * error code + short safe detail such as `503 huggingface.co`).

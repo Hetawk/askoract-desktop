@@ -41,6 +41,12 @@ describe("resolveAgentUiStatus", () => {
       "unavailable",
     );
   });
+
+  it("reports unavailable honestly when wake mic engine is unavailable", () => {
+    expect(
+      resolveAgentUiStatus({ ...base, voiceState: "idle", wakeUnavailable: true }),
+    ).toBe("unavailable");
+  });
 });
 
 describe("agentStatusLabel", () => {

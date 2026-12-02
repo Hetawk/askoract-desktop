@@ -3,21 +3,28 @@ import { isTauri } from "@tauri-apps/api/core";
 import { computed, onMounted, onUnmounted, ref, watch } from "vue";
 import { useI18n } from "vue-i18n";
 import type { DownloadEvent, Update } from "@tauri-apps/plugin-updater";
-import CameraPanel from "./components/CameraPanel.vue";
+import CameraPanel, { type CameraDiagnosticsEvent } from "./components/CameraPanel.vue";
 import ReviewPanels from "./components/ReviewPanels.vue";
 import QwenFeedbackPanel from "./components/QwenFeedbackPanel.vue";
 import TopBar from "./components/TopBar.vue";
 import TranscriptPanel from "./components/TranscriptPanel.vue";
 import UpdateNotice from "./components/UpdateNotice.vue";
-import VoicePanel from "./components/VoicePanel.vue";
+import VoicePanel, { type VoiceDiagnosticsView } from "./components/VoicePanel.vue";
 import WorkflowSidebar from "./components/WorkflowSidebar.vue";
 import { resolveWakePhrase } from "./config/wake";
 import { agentStatusLabel, modelFailureMessage, validationReasonMessage } from "./i18n";
+import { probeMediaDeviceDiagnostics, type MediaDeviceDiagnostics } from "./services/camera";
 import { parseModelFailure, WhisperModelError } from "./services/modelErrors";
 import {
+  getAudioDiagnostics,
   installLocalWhisperModel,
+  openPrivacySettings,
+  setWakePaused,
   startVoiceCapture,
+  startWakeListening,
   stopVoiceCapture,
+  stopWakeListening,
+  subscribeToVoiceLevels,
   subscribeToVoiceUpdates,
 } from "./services/voice";
 import {
@@ -29,7 +36,10 @@ import {
   type WhisperModelStatus,
 } from "./services/whisperModel";
 import { checkDemoApi, requestDemoFeedback } from "./services/feedback";
-import { validateTranscriptDraft } from "./services/transcriptValidation";
+import {
+  stripTranscriptNoise,
+  validateTranscriptDraft,
+} from "./services/transcriptValidation";
 import { checkForDesktopUpdate, installDesktopUpdate } from "./services/updates";
 import {
   isWakeSpeechAvailable,
@@ -38,14 +48,23 @@ import {
 import type { CameraQualityCue } from "./types/camera";
 import { resolveAgentUiStatus } from "./types/agentStatus";
 import type { TurnPhase } from "./types/interaction";
-import type { TranscriptEntry, VoiceSessionState, VoiceUpdate } from "./types/voice";
+import type {
+  AudioDiagnostics,
+  TranscriptEntry,
+  VoiceLevelUpdate,
+  VoiceSessionState,
+  VoiceUpdate,
+  WakeEngineKind,
+  WakeEngineState,
+} from "./types/voice";
 
 /** End the turn after this much silence following the last transcript chunk. */
 const SILENCE_END_MS = 2_800;
 
 const { t, locale } = useI18n();
+const nativeApp = isTauri();
 const wakePhrase = resolveWakePhrase();
-const wakeSupported = isWakeSpeechAvailable();
+const webSpeechSupported = isWakeSpeechAvailable();
 
 const state = ref<VoiceSessionState>("idle");
 const errorMessage = ref("");
@@ -78,7 +97,19 @@ const updateProgress = ref<number | null>(null);
 const updateErrorMessage = ref("");
 const wakeArmed = ref(false);
 const wakeError = ref("");
-let unlisten: (() => void) | undefined;
+
+const micLevel = ref(0);
+const speechActive = ref(false);
+const wakeDeviceName = ref("");
+const wakeEngineState = ref<WakeEngineState>("stopped");
+const wakeEngineError = ref("");
+const mediaDiagnostics = ref<MediaDeviceDiagnostics | null>(null);
+const audioDiagnostics = ref<AudioDiagnostics | null>(null);
+const cameraDiag = ref<CameraDiagnosticsEvent | null>(null);
+const cameraPanelRef = ref<InstanceType<typeof CameraPanel> | null>(null);
+
+let unlistenUpdates: (() => void) | undefined;
+let unlistenLevels: (() => void) | undefined;
 let updateCheckTimer: number | undefined;
 let availableUpdate: Update | null = null;
 let dismissedUpdateVersion = "";
@@ -110,11 +141,90 @@ const inputLocked = computed(
     state.value === "installing_model",
 );
 
+const wakePauseRequired = computed(
+  () =>
+    feedbackLoading.value ||
+    assistantSpeaking.value ||
+    state.value === "checking_model" ||
+    state.value === "installing_model",
+);
+
+const wakeEngine = computed<WakeEngineKind>(() => {
+  if (nativeApp) {
+    if (!modelInstalled.value || wakeEngineState.value === "unavailable") {
+      return "unavailable";
+    }
+    return "local-whisper";
+  }
+  return webSpeechSupported ? "web-speech" : "unavailable";
+});
+
+const wakeSupported = computed(() =>
+  nativeApp ? modelInstalled.value && wakeEngineState.value !== "unavailable" : webSpeechSupported,
+);
+
+const diagnosticsSnapshot = computed<VoiceDiagnosticsView>(() => {
+  const nativeAudio = audioDiagnostics.value;
+  let micPermission: PermissionState | "unsupported" =
+    mediaDiagnostics.value?.micPermission ?? "unsupported";
+  if (nativeApp && nativeAudio) {
+    if (nativeAudio.micAvailable) {
+      micPermission = "granted";
+    } else if (nativeAudio.micError === "microphone_permission_denied") {
+      micPermission = "denied";
+    }
+  }
+
+  let cameraPermission: PermissionState | "unsupported" =
+    mediaDiagnostics.value?.cameraPermission ?? "unsupported";
+  if (cameraDiag.value?.state === "denied") {
+    cameraPermission = "denied";
+  }
+
+  const activeMic =
+    wakeDeviceName.value ||
+    nativeAudio?.micDeviceName ||
+    mediaDiagnostics.value?.mics[0] ||
+    "";
+  const activeCamera =
+    cameraDiag.value?.activeDeviceLabel ||
+    mediaDiagnostics.value?.cameras[0] ||
+    "";
+
+  const errorParts: string[] = [];
+  if (cameraDiag.value?.rawErrorName) {
+    const camMsg = cameraDiag.value.rawErrorMessage
+      ? `${cameraDiag.value.rawErrorName}: ${cameraDiag.value.rawErrorMessage}`
+      : cameraDiag.value.rawErrorName;
+    errorParts.push(camMsg);
+  }
+  const voiceErr =
+    wakeEngineError.value || nativeAudio?.lastError || wakeError.value;
+  if (voiceErr) {
+    errorParts.push(voiceErr);
+  }
+
+  return {
+    micPermission,
+    cameraPermission,
+    activeMic,
+    activeCamera,
+    wakeEngine: wakeEngine.value,
+    wakeState: nativeApp
+      ? wakeEngineState.value
+      : wakeArmed.value
+        ? "listening"
+        : "stopped",
+    lastError: errorParts.join(" · "),
+  };
+});
+
 const turnPhase = computed<TurnPhase>(() => {
   if (
     state.value === "error" ||
     state.value === "unavailable" ||
-    state.value === "model_missing"
+    state.value === "model_missing" ||
+    (nativeApp && modelInstalled.value && wakeEngineState.value === "unavailable")
   ) {
     return "unavailable";
   }
@@ -141,12 +251,14 @@ const turnPhase = computed<TurnPhase>(() => {
   return "ready";
 });
 
-/** Stable chrome status — never mirrors Web Speech restart flaps. */
+/** Honest status — never claims wake is ready when native mic/wake is unavailable. */
 const agentStatus = computed(() =>
   resolveAgentUiStatus({
     voiceState: state.value,
     feedbackLoading: feedbackLoading.value,
     assistantSpeaking: assistantSpeaking.value,
+    wakeUnavailable:
+      nativeApp && modelInstalled.value && wakeEngineState.value === "unavailable",
   }),
 );
 
@@ -202,7 +314,16 @@ watch(draftText, () => {
   }
 });
 
+watch(wakePauseRequired, (paused) => {
+  if (nativeApp) {
+    void setWakePaused(paused);
+  }
+});
+
 watch(inputLocked, (locked) => {
+  if (nativeApp) {
+    return;
+  }
   if (locked) {
     disarmWake();
   } else {
@@ -233,12 +354,54 @@ function syncDraftFromTranscript() {
   draftText.value = transcriptText.value;
 }
 
+function mapVoiceErrorCode(errorCode?: string): string {
+  switch (errorCode) {
+    case "microphone_permission_denied":
+      return t("errors.micDenied");
+    case "microphone_unavailable":
+      return t("voice.wakeMicUnavailable");
+    case "model_missing":
+      return t("errors.modelMissing");
+    case "transcription_overloaded":
+      return t("errors.transcriptionOverloaded");
+    default:
+      return t("errors.voiceStopped");
+  }
+}
+
+function handleVoiceLevel(levelUpdate: VoiceLevelUpdate) {
+  micLevel.value = levelUpdate.level;
+  speechActive.value = levelUpdate.speechActive;
+  if (levelUpdate.deviceName) {
+    wakeDeviceName.value = levelUpdate.deviceName;
+  }
+  wakeEngineState.value = levelUpdate.wakeState;
+  if (levelUpdate.errorCode) {
+    wakeEngineError.value = levelUpdate.errorCode;
+  } else if (levelUpdate.wakeState !== "unavailable") {
+    wakeEngineError.value = "";
+  }
+}
+
 function handleVoiceUpdate(update: VoiceUpdate) {
+  if (update.wakeTriggered) {
+    stopSpeaking();
+    clearSilenceTimer();
+    turnComplete.value = false;
+    autoFeedbackPending = false;
+    errorMessage.value = "";
+    wakeError.value = "";
+    validationMessage.value = "";
+    feedbackError.value = "";
+  }
+
   state.value = update.state;
   if (update.progress !== undefined && update.state === "installing_model") {
     modelDownloadProgress.value = update.progress;
   }
-  if (update.text?.trim()) {
+
+  const cleanedSegment = update.text ? stripTranscriptNoise(update.text) : "";
+  if (cleanedSegment) {
     if (inputLocked.value && !micBusy.value && state.value !== "transcribing") {
       // Ignore stray segments while thinking/speaking.
       return;
@@ -249,7 +412,7 @@ function handleVoiceUpdate(update: VoiceUpdate) {
     }
     transcript.value.push({
       id: `segment-${++nextEntryId}`,
-      text: update.text.trim(),
+      text: cleanedSegment,
     });
     if (!turnComplete.value || state.value === "listening" || state.value === "transcribing") {
       draftText.value = transcriptText.value;
@@ -258,8 +421,25 @@ function handleVoiceUpdate(update: VoiceUpdate) {
     if (state.value === "listening") {
       scheduleSilenceEnd();
     }
+  } else if (update.wakeTriggered && state.value === "listening") {
+    scheduleSilenceEnd();
   }
-  if (update.state === "idle" && turnComplete.value) {
+
+  if (update.turnEnded) {
+    clearSilenceTimer();
+    syncDraftFromTranscript();
+    if (transcript.value.length > 0 || draftText.value.trim()) {
+      turnComplete.value = true;
+      autoFeedbackPending = false;
+      activePanel.value = "feedback";
+      if (!feedbackLoading.value) {
+        void requestFeedback({ auto: true });
+      }
+    } else {
+      turnComplete.value = false;
+      autoFeedbackPending = false;
+    }
+  } else if (update.state === "idle" && turnComplete.value) {
     syncDraftFromTranscript();
     activePanel.value = "feedback";
     if (autoFeedbackPending) {
@@ -267,23 +447,51 @@ function handleVoiceUpdate(update: VoiceUpdate) {
       void requestFeedback({ auto: true });
     }
   }
+
   if (update.state === "idle" && !turnComplete.value && !inputLocked.value) {
     armWakeIfReady();
   }
+
   if (update.state === "error") {
     turnComplete.value = false;
     autoFeedbackPending = false;
     clearSilenceTimer();
-    errorMessage.value =
-      update.errorCode === "microphone_permission_denied"
-        ? t("errors.micDenied")
-        : update.errorCode === "model_missing"
-          ? t("errors.modelMissing")
-          : update.errorCode === "transcription_overloaded"
-            ? t("errors.transcriptionOverloaded")
-            : t("errors.voiceStopped");
-    armWakeIfReady();
+    errorMessage.value = mapVoiceErrorCode(update.errorCode);
+    if (
+      nativeApp &&
+      (update.errorCode === "microphone_permission_denied" ||
+        update.errorCode === "microphone_unavailable" ||
+        update.errorCode === "microphone_capture_failed")
+    ) {
+      wakeEngineState.value = "unavailable";
+      wakeEngineError.value = update.errorCode;
+      void refreshDiagnostics();
+    } else {
+      armWakeIfReady();
+    }
   }
+}
+
+async function ensureNativeWakeRunning() {
+  if (!nativeApp || !modelInstalled.value) {
+    return;
+  }
+  try {
+    await startWakeListening(wakePhrase);
+    await setWakePaused(wakePauseRequired.value);
+    if (wakeEngineState.value === "stopped" || wakeEngineState.value === "unavailable") {
+      wakeEngineState.value = wakePauseRequired.value ? "paused" : "listening";
+    }
+    wakeEngineError.value = "";
+  } catch (err) {
+    const code = err instanceof Error ? err.message : "microphone_unavailable";
+    wakeEngineState.value = "unavailable";
+    wakeEngineError.value = code;
+    if (!errorMessage.value) {
+      errorMessage.value = mapVoiceErrorCode(code);
+    }
+  }
+  await refreshDiagnostics();
 }
 
 function disarmWake() {
@@ -292,17 +500,15 @@ function disarmWake() {
 }
 
 function armWakeIfReady() {
-  if (inputLocked.value || !wakeSupported) {
-    disarmWake();
+  if (nativeApp) {
+    if (modelInstalled.value && wakeEngineState.value === "stopped") {
+      void ensureNativeWakeRunning();
+    }
     return;
   }
-  if (
-    state.value === "model_missing" ||
-    state.value === "checking_model" ||
-    state.value === "installing_model"
-  ) {
-    // Wake can still work without Whisper when Web Speech is available,
-    // but desktop Whisper path is preferred once the model is ready.
+  if (inputLocked.value || !webSpeechSupported) {
+    disarmWake();
+    return;
   }
   if (!wakeListener) {
     wakeListener = new WakePhraseListener({
@@ -321,6 +527,55 @@ function armWakeIfReady() {
   }
   wakeError.value = "";
   wakeListener.start();
+}
+
+async function retryWakeEngine() {
+  errorMessage.value = "";
+  wakeError.value = "";
+  wakeEngineError.value = "";
+  wakeEngineState.value = "stopped";
+  if (nativeApp) {
+    if (state.value === "error" || state.value === "unavailable") {
+      state.value = modelInstalled.value ? "idle" : "model_missing";
+    }
+    await ensureNativeWakeRunning();
+  } else {
+    armWakeIfReady();
+  }
+}
+
+async function refreshDiagnostics() {
+  const [media, audio] = await Promise.all([
+    probeMediaDeviceDiagnostics().catch(() => null),
+    getAudioDiagnostics().catch(() => null),
+  ]);
+  mediaDiagnostics.value = media;
+  audioDiagnostics.value = audio;
+  if (nativeApp && audio) {
+    if (audio.micDeviceName && !wakeDeviceName.value) {
+      wakeDeviceName.value = audio.micDeviceName;
+    }
+    if (!audio.micAvailable) {
+      wakeEngineState.value = "unavailable";
+      wakeEngineError.value = audio.micError || audio.lastError || "";
+    }
+  }
+}
+
+async function openDevicePrivacySettings(target: "camera" | "microphone") {
+  try {
+    await openPrivacySettings(target);
+  } catch {
+    // Ignore outside desktop platforms.
+  }
+}
+
+function handleCameraDiagnostics(info: CameraDiagnosticsEvent) {
+  cameraDiag.value = info;
+}
+
+function retryCameraPreview() {
+  void cameraPanelRef.value?.retryCamera();
 }
 
 async function refreshApiStatus() {
@@ -493,7 +748,11 @@ function finishModelJob(kind: "install" | "download", status: WhisperModelStatus
       detail: status.errorDetail,
     });
   }
-  armWakeIfReady();
+  if (nativeApp && status.installed) {
+    void ensureNativeWakeRunning();
+  } else {
+    armWakeIfReady();
+  }
 }
 
 function modelFailureStatus(err: unknown): WhisperModelStatus {
@@ -552,14 +811,17 @@ onMounted(async () => {
   window.addEventListener("keydown", onKeydown);
   void applyWindowTitle();
   void refreshApiStatus();
-  if (isTauri()) {
+  if (nativeApp) {
     void checkForAppUpdate();
     updateCheckTimer = window.setInterval(() => {
       void checkForAppUpdate();
     }, 24 * 60 * 60 * 1000);
   }
   try {
-    unlisten = await subscribeToVoiceUpdates(handleVoiceUpdate);
+    unlistenUpdates = await subscribeToVoiceUpdates(handleVoiceUpdate);
+    if (nativeApp) {
+      unlistenLevels = await subscribeToVoiceLevels(handleVoiceLevel);
+    }
     state.value = "checking_model";
     const status = await refreshModelStatus();
     if (status.installed) {
@@ -574,7 +836,16 @@ onMounted(async () => {
     state.value = "error";
     errorMessage.value = t("errors.voiceService");
   }
-  armWakeIfReady();
+  if (nativeApp) {
+    if (modelInstalled.value) {
+      await ensureNativeWakeRunning();
+    } else {
+      await refreshDiagnostics();
+    }
+  } else {
+    armWakeIfReady();
+    void refreshDiagnostics();
+  }
 });
 
 onUnmounted(() => {
@@ -583,10 +854,14 @@ onUnmounted(() => {
   stopModelPoll();
   disarmWake();
   wakeListener = null;
+  if (nativeApp) {
+    void stopWakeListening();
+  }
   if (updateCheckTimer !== undefined) {
     window.clearInterval(updateCheckTimer);
   }
-  unlisten?.();
+  unlistenUpdates?.();
+  unlistenLevels?.();
   stopSpeaking();
 });
 
@@ -836,9 +1111,11 @@ function stopSpeaking() {
         >
           <template #camera>
             <CameraPanel
+              ref="cameraPanelRef"
               variant="circle"
               :auto-start="true"
               @quality-cue="cameraQualityCue = $event"
+              @diagnostics="handleCameraDiagnostics"
             />
           </template>
         </TranscriptPanel>
@@ -864,11 +1141,21 @@ function stopSpeaking() {
               :wake-phrase="wakePhrase"
               :wake-supported="wakeSupported"
               :input-locked="inputLocked"
+              :native-app="nativeApp"
+              :mic-level="micLevel"
+              :speech-active="speechActive"
+              :wake-engine="wakeEngine"
+              :wake-state="wakeEngineState"
+              :diagnostics="diagnosticsSnapshot"
               @install="installModel"
               @download="downloadModel"
               @cancel-download="cancelModelDownload"
               @start="startListening()"
               @stop="stopListening"
+              @retry-wake="retryWakeEngine"
+              @open-settings="openDevicePrivacySettings"
+              @refresh-diagnostics="refreshDiagnostics"
+              @retry-camera="retryCameraPreview"
             />
           </div>
 

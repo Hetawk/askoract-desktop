@@ -82,7 +82,9 @@ dependencies = [
  "tauri-build",
  "tauri-plugin-process",
  "tauri-plugin-updater",
+ "webview2-com",
  "whisper-rs",
+ "windows 0.62.2",
  "zeroize",
 ]
 

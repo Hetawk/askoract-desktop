@@ -24,13 +24,19 @@ vi.mock("./services/feedback", () => ({
   requestDemoFeedback: mocks.requestDemoFeedback,
 }));
 
-vi.mock("./services/voice", () => ({
-  hasLocalWhisperModel: mocks.hasLocalWhisperModel,
-  installLocalWhisperModel: mocks.installLocalWhisperModel,
-  startVoiceCapture: mocks.startVoiceCapture,
-  stopVoiceCapture: mocks.stopVoiceCapture,
-  subscribeToVoiceUpdates: mocks.subscribeToVoiceUpdates,
-}));
+vi.mock("./services/voice", async () => {
+  const actual = await vi.importActual<typeof import("./services/voice")>(
+    "./services/voice",
+  );
+  return {
+    ...actual,
+    hasLocalWhisperModel: mocks.hasLocalWhisperModel,
+    installLocalWhisperModel: mocks.installLocalWhisperModel,
+    startVoiceCapture: mocks.startVoiceCapture,
+    stopVoiceCapture: mocks.stopVoiceCapture,
+    subscribeToVoiceUpdates: mocks.subscribeToVoiceUpdates,
+  };
+});
 
 vi.mock("./services/whisperModel", () => ({
   getWhisperModelStatus: mocks.getWhisperModelStatus,
