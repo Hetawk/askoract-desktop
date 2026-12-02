@@ -28,6 +28,12 @@ import {
   subscribeToVoiceLevels,
   subscribeToVoiceUpdates,
 } from "./services/voice";
+import {
+  buildArchivedTurn,
+  isSilentFollowUpIdleEnd,
+  shouldAutoRequestFeedback,
+  type ConversationTurn,
+} from "./services/conversationTurns";
 import { persistVoiceMode, readStoredVoiceMode } from "./services/voiceMode";
 import {
   cancelWhisperModelDownload,
@@ -76,6 +82,8 @@ const webSpeechSupported = isWakeSpeechAvailable();
 const state = ref<VoiceSessionState>("idle");
 const errorMessage = ref("");
 const transcript = ref<TranscriptEntry[]>([]);
+/** Prior completed Q&A pairs; current turn lives in transcript/feedback. */
+const conversationHistory = ref<ConversationTurn[]>([]);
 /** Interim text for the chunk being spoken right now; replaced by the final chunk. */
 const partialText = ref("");
 const voiceMode = ref<VoiceMode>(readStoredVoiceMode());
@@ -101,6 +109,8 @@ const modelInstallFailed = ref(false);
 const browserCaptureLimited = isBrowserVoiceCaptureLimited();
 let modelPollTimer: number | undefined;
 const turnComplete = ref(false);
+/** After a reply, briefly listen for the next utterance without the wake phrase. */
+const followUpListening = ref(false);
 const cameraQualityCue = ref<CameraQualityCue | null>(null);
 const updateStatus = ref<"hidden" | "available" | "downloading" | "error">("hidden");
 const updateVersion = ref("");
@@ -136,9 +146,14 @@ let wakeListener: WakePhraseListener | null = null;
 let feedbackRequestId = 0;
 let autoFeedbackPending = false;
 
-const feedbackMatchesTranscript = computed(
-  () => feedbackTranscript.value === draftText.value.trim(),
-);
+const feedbackMatchesTranscript = computed(() => {
+  const draft = draftText.value.trim();
+  // Empty draft while idle/follow-up still shows the last reply — not a stale warning.
+  if (!draft) {
+    return true;
+  }
+  return feedbackTranscript.value === draft;
+});
 
 const micBusy = computed(
   () =>
@@ -278,7 +293,13 @@ const agentStatus = computed(() =>
 );
 
 const agentStatusLabelText = computed(() =>
-  agentStatusLabel(t, agentStatus.value, wakePhrase, voiceMode.value),
+  agentStatusLabel(
+    t,
+    agentStatus.value,
+    wakePhrase,
+    voiceMode.value,
+    followUpListening.value,
+  ),
 );
 
 const feedbackBlockedReason = computed(() => {
@@ -397,6 +418,45 @@ function syncDraftFromTranscript() {
   draftText.value = transcriptText.value;
 }
 
+/** Move the latest Q&A into history so a new turn can start cleanly. */
+function archiveCurrentTurnIfReady() {
+  const archived = buildArchivedTurn({
+    id: `turn-${++nextEntryId}`,
+    userText: feedbackTranscript.value || draftText.value,
+    feedback: feedback.value,
+    model: feedbackModel.value,
+  });
+  if (!archived) {
+    return false;
+  }
+  conversationHistory.value = [...conversationHistory.value, archived];
+  return true;
+}
+
+/** Clear only the in-progress turn; history stays visible. */
+function clearCurrentTurnFields() {
+  transcript.value = [];
+  draftText.value = "";
+  partialText.value = "";
+  turnSegmentCount = 0;
+  turnComplete.value = false;
+  autoFeedbackPending = false;
+  feedback.value = "";
+  feedbackModel.value = "";
+  feedbackTranscript.value = "";
+  validationMessage.value = "";
+  feedbackError.value = "";
+}
+
+/** Start a fresh capture slot after wake / Talk / follow-up arming. */
+function prepareFreshTurn() {
+  if (feedback.value.trim() && (feedbackTranscript.value.trim() || draftText.value.trim())) {
+    archiveCurrentTurnIfReady();
+  }
+  clearCurrentTurnFields();
+  clearHeardHint();
+}
+
 function mapVoiceErrorCode(errorCode?: string): string {
   switch (errorCode) {
     case "microphone_permission_denied":
@@ -446,15 +506,10 @@ function handleVoiceUpdate(update: VoiceUpdate) {
   if (update.wakeTriggered) {
     stopSpeaking();
     clearSilenceTimer();
-    clearHeardHint();
-    partialText.value = "";
-    turnSegmentCount = 0;
-    turnComplete.value = false;
-    autoFeedbackPending = false;
+    followUpListening.value = false;
+    prepareFreshTurn();
     errorMessage.value = "";
     wakeError.value = "";
-    validationMessage.value = "";
-    feedbackError.value = "";
   }
 
   state.value = update.state;
@@ -472,8 +527,20 @@ function handleVoiceUpdate(update: VoiceUpdate) {
     if (!feedbackLoading.value) {
       feedbackError.value = "";
     }
+    // First speech in a follow-up/Talk turn: isolate from any leftover draft.
+    if (turnSegmentCount === 0 && !update.wakeTriggered) {
+      if (feedback.value.trim()) {
+        archiveCurrentTurnIfReady();
+      }
+      transcript.value = [];
+      draftText.value = "";
+      feedback.value = "";
+      feedbackModel.value = "";
+      feedbackTranscript.value = "";
+    }
     partialText.value = "";
     turnSegmentCount += 1;
+    followUpListening.value = false;
     transcript.value.push({
       id: `segment-${++nextEntryId}`,
       text: cleanedSegment,
@@ -493,11 +560,19 @@ function handleVoiceUpdate(update: VoiceUpdate) {
     clearSilenceTimer();
     partialText.value = "";
     syncDraftFromTranscript();
+    const silentFollowUp = isSilentFollowUpIdleEnd(
+      followUpListening.value,
+      turnSegmentCount,
+    );
+    followUpListening.value = false;
     if (turnSegmentCount === 0) {
-      // The mic was open but nothing usable was heard: say so instead of going quiet.
-      showHeardHint("no_speech");
-    }
-    if (transcript.value.length > 0 || draftText.value.trim()) {
+      if (!silentFollowUp) {
+        // The mic was open but nothing usable was heard: say so instead of going quiet.
+        showHeardHint("no_speech");
+      }
+      turnComplete.value = false;
+      autoFeedbackPending = false;
+    } else if (shouldAutoRequestFeedback(turnSegmentCount)) {
       turnComplete.value = true;
       autoFeedbackPending = false;
       activePanel.value = "feedback";
@@ -511,19 +586,25 @@ function handleVoiceUpdate(update: VoiceUpdate) {
   } else if (update.state === "idle" && turnComplete.value) {
     syncDraftFromTranscript();
     activePanel.value = "feedback";
-    if (autoFeedbackPending) {
+    if (autoFeedbackPending && shouldAutoRequestFeedback(turnSegmentCount)) {
       autoFeedbackPending = false;
       void requestFeedback({ auto: true });
     }
   }
 
-  if (update.state === "idle" && !turnComplete.value && !inputLocked.value) {
+  if (
+    update.state === "idle" &&
+    !turnComplete.value &&
+    !inputLocked.value &&
+    !followUpListening.value
+  ) {
     armWakeIfReady();
   }
 
   if (update.state === "error") {
     turnComplete.value = false;
     autoFeedbackPending = false;
+    followUpListening.value = false;
     clearSilenceTimer();
     partialText.value = "";
     errorMessage.value = mapVoiceErrorCode(update.errorCode);
@@ -610,6 +691,7 @@ async function setVoiceMode(mode: VoiceMode) {
   }
   voiceMode.value = mode;
   persistVoiceMode(mode);
+  followUpListening.value = false;
   clearHeardHint();
   errorMessage.value = "";
   wakeError.value = "";
@@ -973,7 +1055,7 @@ onUnmounted(() => {
   stopSpeaking();
 });
 
-async function startListening(opts: { fromWake?: boolean } = {}) {
+async function startListening(opts: { fromWake?: boolean; fromFollowUp?: boolean } = {}) {
   if (inputLocked.value && state.value !== "idle" && state.value !== "error") {
     return;
   }
@@ -983,9 +1065,14 @@ async function startListening(opts: { fromWake?: boolean } = {}) {
   stopSpeaking();
   disarmWake();
   clearSilenceTimer();
-  clearHeardHint();
-  partialText.value = "";
-  turnSegmentCount = 0;
+  if (opts.fromFollowUp) {
+    clearHeardHint();
+    partialText.value = "";
+    turnSegmentCount = 0;
+    followUpListening.value = true;
+  } else {
+    followUpListening.value = false;
+  }
   const previousTurnComplete = turnComplete.value;
   validationMessage.value = "";
   feedbackError.value = "";
@@ -994,14 +1081,34 @@ async function startListening(opts: { fromWake?: boolean } = {}) {
   errorMessage.value = "";
   try {
     await startVoiceCapture();
+    // Only clear after capture actually starts so a failed Talk keeps the draft.
+    // Native wake already prepared via wakeTriggered.
+    if (!opts.fromFollowUp && (!opts.fromWake || !nativeApp)) {
+      prepareFreshTurn();
+    }
     turnComplete.value = false;
     autoFeedbackPending = false;
   } catch {
     turnComplete.value = previousTurnComplete;
+    followUpListening.value = false;
     errorMessage.value = opts.fromWake
       ? t("errors.wakeNeedsWhisper")
       : t("errors.voiceNeedsDesktop");
     state.value = modelInstalled.value ? "error" : "model_missing";
+    armWakeIfReady();
+  }
+}
+
+/** After a reply in wake mode, open a short follow-up listen window (no wake phrase). */
+async function beginFollowUpListening() {
+  if (!nativeApp || voiceMode.value !== "wake" || inputLocked.value) {
+    armWakeIfReady();
+    return;
+  }
+  try {
+    await startListening({ fromFollowUp: true });
+  } catch {
+    followUpListening.value = false;
     armWakeIfReady();
   }
 }
@@ -1060,14 +1167,17 @@ async function cancelModelDownload() {
 
 async function stopListening() {
   clearSilenceTimer();
-  turnComplete.value = true;
-  autoFeedbackPending = true;
+  // Esc / Stop during an empty follow-up should idle, not re-submit the last draft.
+  const endEmptyFollowUp = followUpListening.value && turnSegmentCount === 0;
+  turnComplete.value = !endEmptyFollowUp && turnSegmentCount > 0;
+  autoFeedbackPending = turnComplete.value;
   state.value = "transcribing";
   try {
     await stopVoiceCapture();
   } catch {
     turnComplete.value = false;
     autoFeedbackPending = false;
+    followUpListening.value = false;
     state.value = "error";
     errorMessage.value = t("errors.stopFailed");
     armWakeIfReady();
@@ -1079,15 +1189,9 @@ function clearTranscript() {
     return;
   }
   stopSpeaking();
-  transcript.value = [];
-  draftText.value = "";
-  turnComplete.value = false;
-  autoFeedbackPending = false;
-  validationMessage.value = "";
-  feedback.value = "";
-  feedbackModel.value = "";
-  feedbackTranscript.value = "";
-  feedbackError.value = "";
+  conversationHistory.value = [];
+  followUpListening.value = false;
+  clearCurrentTurnFields();
   armWakeIfReady();
 }
 
@@ -1112,6 +1216,7 @@ async function requestFeedback(opts: { auto?: boolean } = {}) {
   draftText.value = text;
   const requestId = ++feedbackRequestId;
   feedbackLoading.value = true;
+  followUpListening.value = false;
   feedbackTranscript.value = text;
   feedback.value = "";
   feedbackModel.value = "";
@@ -1136,7 +1241,26 @@ async function requestFeedback(opts: { auto?: boolean } = {}) {
   } finally {
     if (requestId === feedbackRequestId) {
       feedbackLoading.value = false;
-      armWakeIfReady();
+      const canFollowUp =
+        Boolean(opts.auto) &&
+        nativeApp &&
+        voiceMode.value === "wake" &&
+        Boolean(feedback.value.trim()) &&
+        !feedbackError.value;
+      if (canFollowUp) {
+        // Keep the latest reply on screen; archive it when the next turn starts.
+        // Free the capture slot so follow-up speech cannot re-submit this draft.
+        transcript.value = [];
+        draftText.value = "";
+        partialText.value = "";
+        turnSegmentCount = 0;
+        turnComplete.value = false;
+        autoFeedbackPending = false;
+        validationMessage.value = "";
+        void beginFollowUpListening();
+      } else {
+        armWakeIfReady();
+      }
     }
   }
 }
@@ -1203,6 +1327,7 @@ function stopSpeaking() {
         <TranscriptPanel
           class="min-h-0 min-w-0 overflow-hidden"
           :entries="transcript"
+          :history="conversationHistory"
           :state="state"
           :agent-status="agentStatus"
           :agent-status-label="agentStatusLabelText"
@@ -1217,6 +1342,7 @@ function stopSpeaking() {
           :wake-phrase="wakePhrase"
           :partial-text="partialText"
           :voice-mode="voiceMode"
+          :follow-up-listening="followUpListening"
           @update:draft-text="draftText = $event"
           @clear-transcript="clearTranscript"
           @speak="speakFeedback"
@@ -1262,6 +1388,7 @@ function stopSpeaking() {
               :diagnostics="diagnosticsSnapshot"
               :voice-mode="voiceMode"
               :heard-hint="heardHint"
+              :follow-up-listening="followUpListening"
               @set-mode="setVoiceMode"
               @install="installModel"
               @download="downloadModel"

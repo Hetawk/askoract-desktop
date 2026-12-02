@@ -1,12 +1,15 @@
 <script setup lang="ts">
 import { computed, nextTick, ref, watch } from "vue";
 import { useI18n } from "vue-i18n";
+import type { ConversationTurn } from "../services/conversationTurns";
 import type { AgentUiStatus } from "../types/agentStatus";
 import type { TranscriptEntry, VoiceMode, VoiceSessionState } from "../types/voice";
 
 const props = withDefaults(
   defineProps<{
     entries: TranscriptEntry[];
+    /** Completed prior turns kept visible while a new turn is in progress. */
+    history?: ConversationTurn[];
     state: VoiceSessionState;
     agentStatus?: AgentUiStatus;
     agentStatusLabel?: string;
@@ -22,8 +25,10 @@ const props = withDefaults(
     /** Interim text for the chunk currently being spoken (not yet final). */
     partialText?: string;
     voiceMode?: VoiceMode;
+    followUpListening?: boolean;
   }>(),
   {
+    history: () => [],
     agentStatus: "ready",
     agentStatusLabel: "",
     draftText: "",
@@ -37,6 +42,7 @@ const props = withDefaults(
     wakePhrase: "Hey AskOrAct",
     partialText: "",
     voiceMode: "wake",
+    followUpListening: false,
   },
 );
 
@@ -143,12 +149,51 @@ const statusTone = computed(() => {
       data-testid="transcript-log"
     >
       <p
-        v-if="entries.length === 0 && !draftText && !partialText && agentStatus !== 'listening'"
+        v-if="
+          history.length === 0 &&
+          entries.length === 0 &&
+          !draftText &&
+          !partialText &&
+          !feedback &&
+          agentStatus !== 'listening'
+        "
         class="m-0 my-auto self-center py-6 text-center text-base font-medium leading-7 text-slate-500 sm:max-w-md sm:text-lg"
         data-testid="transcript-empty"
       >
-        {{ voiceMode === "direct" ? t("transcript.emptyDirect") : t("transcript.empty", { phrase: wakePhrase }) }}
+        {{
+          followUpListening
+            ? t("voice.stateFollowUp")
+            : voiceMode === "direct"
+              ? t("transcript.emptyDirect")
+              : t("transcript.empty", { phrase: wakePhrase })
+        }}
       </p>
+      <div
+        v-if="history.length > 0"
+        class="space-y-2.5"
+        :aria-label="t('transcript.historyAria')"
+        data-testid="transcript-history"
+      >
+        <template v-for="turn in history" :key="turn.id">
+          <article class="rounded-lg border border-cyan-100 bg-white px-3 py-2.5 shadow-sm sm:px-3.5">
+            <p class="mb-0.5 text-xs font-bold text-cyan-900">{{ t("transcript.you") }}</p>
+            <p class="m-0 whitespace-pre-wrap break-words text-base leading-7 text-slate-800 sm:text-lg">
+              {{ turn.userText }}
+            </p>
+          </article>
+          <article
+            class="rounded-lg border border-cyan-200 bg-cyan-50/80 px-3 py-2.5 shadow-sm sm:px-3.5"
+            :aria-label="t('transcript.assistantAria')"
+          >
+            <p class="mb-1.5 text-xs font-bold text-cyan-950">
+              AskOrAct · {{ turn.model || t("transcript.assistantFallback") }}
+            </p>
+            <p class="m-0 whitespace-pre-wrap break-words text-base leading-7 text-slate-800 sm:text-lg">
+              {{ turn.feedback }}
+            </p>
+          </article>
+        </template>
+      </div>
       <article
         v-for="entry in entries"
         :key="entry.id"

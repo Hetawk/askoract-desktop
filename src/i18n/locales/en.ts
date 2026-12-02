@@ -36,6 +36,7 @@ export const en = {
     sayWake: "Say {phrase}",
     pressTalk: "Press Talk",
     listening: "Listening…",
+    followUp: "Listening for follow-up…",
     thinking: "Thinking…",
     responding: "Responding…",
     unavailable: "Unavailable",
@@ -91,6 +92,8 @@ export const en = {
     stateWaiting: "Waiting for “{phrase}”",
     stateDirectReady: "Press Talk to start",
     stateListening: "Listening — speak now",
+    stateFollowUp:
+      "Listening for follow-up… say more, or Esc / silence to idle",
     stateProcessing: "Processing speech…",
     heardHint: "Heard “{text}” — say “{phrase}” or click Talk",
     noSpeechWake: "No speech heard — say “{phrase}” or click Talk to try again.",
@@ -135,6 +138,7 @@ export const en = {
     stopSpeaking: "Stop speaking",
     staleResponse:
       "This response is based on an earlier turn. Retry if you want an updated reply.",
+    historyAria: "Earlier turns",
     draftTitle: "Transcript draft",
     lockedBusy: "Locked while busy",
     draftLabel: "Editable transcript draft",

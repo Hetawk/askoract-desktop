@@ -44,6 +44,8 @@ const props = withDefaults(
     diagnostics?: VoiceDiagnosticsView | null;
     voiceMode?: VoiceMode;
     heardHint?: HeardHint | null;
+    /** Post-reply window: next speech continues without the wake phrase. */
+    followUpListening?: boolean;
   }>(),
   {
     assistantSpeaking: false,
@@ -64,6 +66,7 @@ const props = withDefaults(
     diagnostics: null,
     voiceMode: "wake",
     heardHint: null,
+    followUpListening: false,
   },
 );
 
@@ -210,7 +213,10 @@ const voiceStatusLine = computed<{ tone: "waiting" | "listening" | "processing";
       return null;
     }
     if (props.state === "listening" || props.state === "requesting") {
-      return { tone: "listening", text: t("voice.stateListening") };
+      return {
+        tone: "listening",
+        text: props.followUpListening ? t("voice.stateFollowUp") : t("voice.stateListening"),
+      };
     }
     if (props.state === "transcribing") {
       return { tone: "processing", text: t("voice.stateProcessing") };

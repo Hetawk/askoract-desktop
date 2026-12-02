@@ -9,15 +9,30 @@ const mocks = vi.hoisted(() => ({
   requestDemoFeedback: vi.fn(),
   startVoiceCapture: vi.fn(),
   stopVoiceCapture: vi.fn(),
+  startWakeListening: vi.fn(),
   stopWakeListening: vi.fn(),
+  setWakePaused: vi.fn(),
   subscribeToVoiceUpdates: vi.fn(),
   subscribeToVoiceHeard: vi.fn(),
+  subscribeToVoiceLevels: vi.fn(),
+  getAudioDiagnostics: vi.fn(),
   getWhisperModelStatus: vi.fn(),
   downloadWhisperModel: vi.fn(),
   installWhisperModel: vi.fn(),
   cancelWhisperModelDownload: vi.fn(),
   isBrowserVoiceCaptureLimited: vi.fn(),
+  isTauri: vi.fn(() => false),
 }));
+
+vi.mock("@tauri-apps/api/core", async () => {
+  const actual = await vi.importActual<typeof import("@tauri-apps/api/core")>(
+    "@tauri-apps/api/core",
+  );
+  return {
+    ...actual,
+    isTauri: () => mocks.isTauri(),
+  };
+});
 
 vi.mock("./services/feedback", () => ({
   checkDemoApi: mocks.checkDemoApi,
@@ -30,11 +45,20 @@ vi.mock("./services/voice", async () => {
     ...actual,
     startVoiceCapture: mocks.startVoiceCapture,
     stopVoiceCapture: mocks.stopVoiceCapture,
+    startWakeListening: mocks.startWakeListening,
     stopWakeListening: mocks.stopWakeListening,
+    setWakePaused: mocks.setWakePaused,
     subscribeToVoiceUpdates: mocks.subscribeToVoiceUpdates,
     subscribeToVoiceHeard: mocks.subscribeToVoiceHeard,
+    subscribeToVoiceLevels: mocks.subscribeToVoiceLevels,
+    getAudioDiagnostics: mocks.getAudioDiagnostics,
   };
 });
+
+vi.mock("./services/updates", () => ({
+  checkForDesktopUpdate: vi.fn(async () => null),
+  installDesktopUpdate: vi.fn(),
+}));
 
 vi.mock("./services/whisperModel", () => ({
   getWhisperModelStatus: mocks.getWhisperModelStatus,
@@ -64,6 +88,7 @@ describe("live voice feedback", () => {
     localStorage.clear();
     sendUpdate = () => {};
     sendHeard = () => {};
+    mocks.isTauri.mockReturnValue(false);
     mocks.checkDemoApi.mockResolvedValue(true);
     mocks.isBrowserVoiceCaptureLimited.mockReturnValue(false);
     mocks.getWhisperModelStatus.mockResolvedValue({
@@ -76,7 +101,10 @@ describe("live voice feedback", () => {
     });
     mocks.startVoiceCapture.mockResolvedValue(undefined);
     mocks.stopVoiceCapture.mockResolvedValue(undefined);
+    mocks.startWakeListening.mockResolvedValue(undefined);
     mocks.stopWakeListening.mockResolvedValue(undefined);
+    mocks.setWakePaused.mockResolvedValue(undefined);
+    mocks.getAudioDiagnostics.mockResolvedValue(null);
     mocks.subscribeToVoiceUpdates.mockImplementation(async (cb: (u: VoiceUpdate) => void) => {
       sendUpdate = cb;
       return () => {};
@@ -85,6 +113,7 @@ describe("live voice feedback", () => {
       sendHeard = cb;
       return () => {};
     });
+    mocks.subscribeToVoiceLevels.mockImplementation(async () => () => {});
   });
 
   afterEach(() => {
@@ -244,5 +273,136 @@ describe("live voice feedback", () => {
     window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" }));
     await flushPromises();
     expect(mocks.stopVoiceCapture).toHaveBeenCalledTimes(1);
+  });
+
+  it("does not re-submit the previous draft when an empty wake turn ends", async () => {
+    mocks.requestDemoFeedback.mockResolvedValue({
+      feedback: "Escalate to the bedside clinician.",
+      model: "qwen3.8-max",
+    });
+    const wrapper = mountWithI18n(App);
+    await flushPromises();
+
+    sendUpdate({ state: "listening", wakeTriggered: true, text: "What is happening now?" });
+    await flushPromises();
+    sendUpdate({ state: "idle", turnEnded: true });
+    await flushPromises();
+    expect(mocks.requestDemoFeedback).toHaveBeenCalledTimes(1);
+    expect(mocks.requestDemoFeedback).toHaveBeenCalledWith("What is happening now?");
+
+    // Spurious empty re-wake must not POST the old draft again.
+    sendUpdate({ state: "listening", wakeTriggered: true });
+    await flushPromises();
+    sendUpdate({ state: "idle", turnEnded: true });
+    await flushPromises();
+    expect(mocks.requestDemoFeedback).toHaveBeenCalledTimes(1);
+    expect(wrapper.get('[data-testid="heard-hint"]').text()).toContain("No speech heard");
+  });
+});
+
+describe("multi-turn follow-up listening", () => {
+  let sendUpdate: (update: VoiceUpdate) => void;
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    localStorage.clear();
+    sendUpdate = () => {};
+    mocks.isTauri.mockReturnValue(true);
+    mocks.checkDemoApi.mockResolvedValue(true);
+    mocks.isBrowserVoiceCaptureLimited.mockReturnValue(false);
+    mocks.getWhisperModelStatus.mockResolvedValue({
+      phase: "installed",
+      progress: 100,
+      installed: true,
+      downloaded: true,
+      installedPath: "/tmp/ggml-tiny.bin",
+      stagingPath: "/tmp/ggml-tiny.bin",
+    });
+    mocks.startVoiceCapture.mockResolvedValue(undefined);
+    mocks.stopVoiceCapture.mockResolvedValue(undefined);
+    mocks.startWakeListening.mockResolvedValue(undefined);
+    mocks.stopWakeListening.mockResolvedValue(undefined);
+    mocks.setWakePaused.mockResolvedValue(undefined);
+    mocks.getAudioDiagnostics.mockResolvedValue({
+      micAvailable: true,
+      micDeviceName: "Test Mic",
+      micError: null,
+      modelInstalled: true,
+      modelFilename: "ggml-tiny.bin",
+      wakeEngine: "local-whisper",
+      wakeState: "listening",
+      lastError: null,
+    });
+    mocks.requestDemoFeedback.mockResolvedValue({
+      feedback: "First reply.",
+      model: "qwen3.8-max",
+    });
+    mocks.subscribeToVoiceUpdates.mockImplementation(async (cb: (u: VoiceUpdate) => void) => {
+      sendUpdate = cb;
+      return () => {};
+    });
+    mocks.subscribeToVoiceHeard.mockImplementation(async () => () => {});
+    mocks.subscribeToVoiceLevels.mockImplementation(async () => () => {});
+  });
+
+  it("arms follow-up listening after a reply and sends a second turn without wake", async () => {
+    const wrapper = mountWithI18n(App);
+    await flushPromises();
+
+    sendUpdate({ state: "listening", wakeTriggered: true, text: "What is happening now?" });
+    await flushPromises();
+    sendUpdate({ state: "idle", turnEnded: true });
+    await flushPromises();
+    expect(mocks.requestDemoFeedback).toHaveBeenCalledTimes(1);
+    // Follow-up opens a fresh capture window (Talk-like) after the reply.
+    expect(mocks.startVoiceCapture).toHaveBeenCalled();
+    expect(wrapper.get('[data-testid="voice-state-line"]').text()).toContain("follow-up");
+
+    mocks.requestDemoFeedback.mockResolvedValue({
+      feedback: "Second reply.",
+      model: "qwen3.8-max",
+    });
+    sendUpdate({ state: "listening" });
+    await flushPromises();
+    sendUpdate({ state: "listening", text: "And what about blood pressure?", partial: true });
+    await flushPromises();
+    expect(wrapper.get('[data-testid="transcript-partial"]').text()).toContain(
+      "And what about blood pressure?",
+    );
+    sendUpdate({ state: "listening", text: "And what about blood pressure?" });
+    await flushPromises();
+    sendUpdate({ state: "idle", turnEnded: true });
+    await flushPromises();
+
+    expect(mocks.requestDemoFeedback).toHaveBeenCalledTimes(2);
+    expect(mocks.requestDemoFeedback).toHaveBeenLastCalledWith("And what about blood pressure?");
+    expect(wrapper.get('[data-testid="transcript-history"]').text()).toContain(
+      "What is happening now?",
+    );
+    expect(wrapper.get('[data-testid="transcript-history"]').text()).toContain("First reply.");
+  });
+
+  it("returns to wake-wait when follow-up ends with silence", async () => {
+    const wrapper = mountWithI18n(App);
+    await flushPromises();
+
+    sendUpdate({ state: "listening", wakeTriggered: true, text: "What is happening now?" });
+    await flushPromises();
+    sendUpdate({ state: "idle", turnEnded: true });
+    await flushPromises();
+    const feedbackCalls = mocks.requestDemoFeedback.mock.calls.length;
+
+    sendUpdate({ state: "listening" });
+    await flushPromises();
+    expect(wrapper.get('[data-testid="voice-state-line"]').text()).toContain("follow-up");
+
+    sendUpdate({ state: "idle", turnEnded: true });
+    await flushPromises();
+
+    expect(mocks.requestDemoFeedback.mock.calls.length).toBe(feedbackCalls);
+    expect(wrapper.get('[data-testid="voice-state-line"]').text()).toBe(
+      "Waiting for “Hey AskOrAct”",
+    );
+    expect(wrapper.find('[data-testid="heard-hint"]').exists()).toBe(false);
   });
 });

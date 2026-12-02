@@ -83,10 +83,11 @@ export function agentStatusLabel(
   status: AgentUiStatus,
   wakePhrase: string,
   voiceMode: VoiceMode = "wake",
+  followUpListening = false,
 ): string {
   switch (status) {
     case "listening":
-      return t("agent.listening");
+      return followUpListening ? t("agent.followUp") : t("agent.listening");
     case "thinking":
       return t("agent.thinking");
     case "responding":

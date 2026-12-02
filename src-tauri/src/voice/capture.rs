@@ -45,7 +45,10 @@ const TURN_CHUNK_SILENCE_CHUNKS: usize = 6;
 const TURN_MIN_CHUNK_MS: usize = 450;
 const TURN_MAX_CHUNK_MS: usize = 5_000;
 const TURN_AUTO_END_SILENCE_MS: u64 = 2_400;
-const TURN_IDLE_TIMEOUT_MS: u64 = 10_000;
+/// Idle wait after opening a turn (Talk / wake / follow-up) with no speech yet.
+/// Keep aligned with the UI follow-up window (~15–30s) so post-reply listening
+/// does not snap back to wake before the clinician can continue.
+const TURN_IDLE_TIMEOUT_MS: u64 = 22_000;
 /// Interim (partial) decode cadence while the user keeps talking in a turn.
 const PARTIAL_MIN_MS: usize = 900;
 const PARTIAL_GROWTH_MS: usize = 600;
