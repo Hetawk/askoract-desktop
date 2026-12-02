@@ -157,17 +157,22 @@ not imply the physical robot is moving.
   connection retry. Feedback remains associated with the submitted transcript
   snapshot if more words arrive while a request is pending; the user does not
   need to repeat the transcript to receive that response.
-- The development launcher starts or reuses the loopback API and cleans only
-  its development Rust build cache after exit (Tauri path). Release installers
-  are retained until the user installs and closes the app, then cleaned on
-  confirmation. Launch and build share one root entry family on every OS:
-  `./commands` (Unix stub + Windows `commands.ps1` / `commands.cmd`), with
-  subcommands `dev` (default), `build`, `backend`, and `check` via
-  `node run/commands.mjs`. On Windows PowerShell, `./commands` resolves to
-  `commands.ps1` so the extensionless Unix stub does not open an “Open with”
-  picker. Default Windows frontend is Vite at `http://127.0.0.1:1420` when
-  Tauri/libclang is unavailable; `--tauri` selects the native window.
-  Cross-platform: `npm run start` → `run/commands.mjs`.
+- The development launcher starts or reuses the loopback API and preserves the
+  development Rust build cache across dev runs (`./commands clean` removes it
+  on demand). Release installers are retained until the user installs and
+  closes the app, then cleaned on confirmation. Launch and build share one root
+  entry family on every OS: `./commands` (Unix stub + Windows `commands.ps1` /
+  `commands.cmd`), with subcommands `dev` (default), `doctor`, `setup`,
+  `build`, `backend`, `check`, and `clean` via `node run/commands.mjs`. On
+  Windows PowerShell, `./commands` resolves to `commands.ps1` so the
+  extensionless Unix stub does not open an “Open with” picker. Plain
+  `./commands` runs the preflight doctor and launches the native Tauri window on
+  every OS whenever prerequisites are ready (reusing a healthy running Vite
+  server on `:1420`), falling back to browser Vite (`http://127.0.0.1:1420`)
+  with a checklist of missing tools and fix commands otherwise; `--web` /
+  `--vite` forces browser mode and `--tauri` forces native mode. Production
+  end-users install the packaged desktop app from GitHub Releases or the
+  website Download page. Cross-platform: `npm run start` → `run/commands.mjs`.
 - Feedback can be spoken only after a separate user click using the system
   voice when supported; speech playback is not automatic and is not generated
   by Whisper.cpp.

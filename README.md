@@ -55,13 +55,16 @@ subcommands.
 
 | Goal | Command |
 |---|---|
-| API + UI (default) | `./commands` |
+| API + native Tauri window (or Vite fallback + doctor if tools missing) | `./commands` |
 | Same, explicit | `./commands dev` |
-| API + Vite (browser) | `./commands --vite` |
-| API + native Tauri window | `./commands --tauri` |
+| Preflight toolchain & Whisper doctor | `./commands doctor` |
+| Guided setup (asks confirmation, or `--yes`) | `./commands --setup` |
+| API + Vite (browser only) | `./commands --web` (or `--vite`) |
+| API + native Tauri window (strict, fails if tools missing) | `./commands --tauri` |
 | API only | `./commands backend` |
 | Release installer | `./commands build` |
 | Frontend check | `./commands check` |
+| Clean dev Rust cache (`src-tauri/target/dev`) | `./commands clean` |
 | Vitest unit tests | `npm run test` |
 | Playwright e2e | `npm run test:e2e` |
 | Playwright headed | `npm run test:e2e:headed` |
@@ -76,15 +79,30 @@ extensionless Unix stub), so it does not open the “Select an app” picker.
 `commands.cmd` covers cmd.exe. Git Bash / macOS / Linux use the extensionless
 `commands` shell stub.
 
-Default frontend: **Vite** on Windows at <http://127.0.0.1:1420> (works without
-Rust/libclang); **Tauri** on macOS/Linux. Pass `--tauri` or `--vite` to override.
+**Same behaviour on Windows, macOS, and Linux:** plain `./commands` runs the
+preflight doctor (`Node/npm`, `Python/API`, `Rust`, `libclang`, `MSVC/C++`,
+`CMake`, `WebView2/WebKitGTK`, and `Whisper model`), starts or reuses the local
+API (`:8765`), and launches the **native Tauri window** whenever the toolchain
+is ready (reusing a healthy running Vite dev server on `:1420` instead of
+double-starting it, and auto-injecting `LIBCLANG_PATH` on Windows if LLVM is
+installed). If Tauri prerequisites are missing, `./commands` prints the doctor
+`PASS` / `MISSING` checklist with exact fix commands (plus `./commands --setup`)
+and falls back to browser Vite at <http://127.0.0.1:1420>. Pass `--web` (or
+`--vite`) for browser-only mode, or `--tauri` to require the native window.
+
+**Production users:** end-users do not run `./commands` or install Rust/LLVM —
+they download and install the packaged desktop installer from
+[GitHub Releases](https://github.com/Hetawk/askoract-desktop/releases) or the
+AskOrAct website Download page (`./commands build` is only for developers
+building installers).
 
 The launcher reuses a healthy local feedback API or starts it via
 `./commands backend` → `run/backend.mjs` → `scripts/run_backend.py`
 (allowlisted env from `desktop/.env`, then parent `.env`). When the desktop
-process exits, it stops only a backend it started. The Tauri path also removes
-the development-only Rust build cache; it does not remove release installers.
-Do not start a second Vite server on port 1420 at the same time.
+process exits, it stops only a backend it started. The Tauri dev cache under
+`src-tauri/target/dev` is preserved across runs so launches stay fast (run
+`./commands clean` to remove it). Do not start a second Vite server on port
+1420 at the same time.
 
 ### Frontend checks and Playwright
 
