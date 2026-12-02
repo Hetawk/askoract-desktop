@@ -25,4 +25,9 @@ if (Object.values(versions).some((candidate) => candidate !== version)) {
   );
 }
 
+const changelog = await readFile("CHANGELOG.md", "utf8").catch(() => "");
+if (!new RegExp(`^## ${version.replaceAll(".", "\\.")}\\s*$`, "m").test(changelog)) {
+  throw new Error(`CHANGELOG.md needs a "## ${version}" section with plain-language release notes.`);
+}
+
 console.log(`Release tag v${version} matches all desktop package versions.`);

@@ -124,9 +124,31 @@ for (const target of targets) {
   }
 }
 
+/** Plain-language notes for this version from CHANGELOG.md (empty if missing). */
+async function changelogNotes() {
+  try {
+    const changelog = await readFile("CHANGELOG.md", "utf8");
+    const heading = new RegExp(`^## ${version.replaceAll(".", "\\.")}\\s*$`, "m").exec(changelog);
+    if (!heading) {
+      return "";
+    }
+    const rest = changelog.slice(heading.index + heading[0].length);
+    const next = rest.search(/^## /m);
+    return (next === -1 ? rest : rest.slice(0, next)).trim();
+  } catch {
+    return "";
+  }
+}
+
+const notes = await changelogNotes();
+if (notes) {
+  // Kept next to (not inside) the asset folder so it is not uploaded as a release file.
+  await writeFile(path.join(path.dirname(path.resolve(outputRoot)), "RELEASE_NOTES.md"), `${notes}\n`);
+}
+
 const manifest = {
   version,
-  notes: `AskOrAct Desktop ${version} is available. Review the release notes on GitHub.`,
+  notes: notes || `AskOrAct Desktop ${version} is available. Review the release notes on GitHub.`,
   pub_date: new Date().toISOString(),
   platforms,
 };
