@@ -7,6 +7,17 @@ language.
 
 ## Unreleased
 
+## 0.1.8
+
+- **Reliable voice capture after wake / reply.** Bare “Hey Acuract” no longer
+  ends the turn on the short mid-turn silence timer — the mic stays open for
+  the full idle window. When Auto-speak is on, follow-up listening starts after
+  the spoken reply (or on barge-in), so TTS does not consume the follow-up
+  window. Native capture also freezes turn idle while TTS pauses the wake path.
+- **Polished busy status copy.** Replaced “Figuring that out…” with short
+  professional labels: Thinking… → Preparing recommendations… (long wait) →
+  Speaking… (EN + 中文). Busy strip still never blanks while work is underway.
+
 ## 0.1.7
 
 - **Cleaner conversation UI.** One surface: transcript + inline reply. Removed

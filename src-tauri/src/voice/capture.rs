@@ -564,6 +564,19 @@ pub fn run_voice_worker(
             push_pre_roll(&mut pre_roll, &tick_samples, pre_roll_cap);
         } else {
             // MODE_TURN
+            // While the UI pauses for TTS/feedback, freeze idle and ignore
+            // speaker echo so the follow-up window starts after the reply.
+            if wake_paused {
+                turn_segment.clear();
+                turn_segment_has_speech = false;
+                turn_silence_ticks = 0;
+                heard_any_turn_speech = false;
+                last_speech_at = None;
+                turn_started_at = Instant::now();
+                push_pre_roll(&mut pre_roll, &tick_samples, pre_roll_cap);
+                continue;
+            }
+
             if speech_active {
                 if turn_segment.is_empty() {
                     turn_segment.extend(pre_roll.iter().copied());

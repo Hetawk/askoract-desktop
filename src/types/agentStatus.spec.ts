@@ -80,19 +80,19 @@ describe("agentStatusLabel", () => {
     expect(agentStatusLabel(en.global.t, "listening", "Hey Acuract", "direct")).toBe("Listening…");
   });
 
-  it("uses named busy phrases for processing, figuring out, and researching", () => {
+  it("uses polished busy phrases for processing, thinking, and long waits", () => {
     const en = createAppI18n("en");
+    const zh = createAppI18n("zh-CN");
     expect(agentStatusLabel(en.global.t, "processing_speech", "Hey Acuract")).toBe(
       "Processing speech…",
     );
-    expect(agentStatusLabel(en.global.t, "figuring_out", "Hey Acuract")).toBe(
-      "Figuring that out…",
+    expect(agentStatusLabel(en.global.t, "figuring_out", "Hey Acuract")).toBe("Thinking…");
+    expect(agentStatusLabel(zh.global.t, "figuring_out", "Hey Acuract")).toBe("思考中…");
+    expect(agentStatusLabel(en.global.t, "researching", "Hey Acuract")).toBe(
+      "Preparing recommendations…",
     );
-    expect(agentStatusLabel(en.global.t, "researching", "Hey Acuract")).toMatch(
-      /Still working|researching/i,
-    );
-    expect(agentStatusLabel(en.global.t, "responding", "Hey Acuract")).toBe(
-      "Speaking reply…",
-    );
+    expect(agentStatusLabel(zh.global.t, "researching", "Hey Acuract")).toBe("正在准备建议…");
+    expect(agentStatusLabel(en.global.t, "responding", "Hey Acuract")).toBe("Speaking…");
+    expect(agentStatusLabel(zh.global.t, "responding", "Hey Acuract")).toBe("正在朗读…");
   });
 });

@@ -202,6 +202,8 @@ let feedbackRequestId = 0;
 let autoFeedbackPending = false;
 let followUpCheckInOffered = false;
 let feedbackStartedAt = 0;
+/** Auto-speak first; open follow-up capture when TTS ends or barge-in starts. */
+let pendingFollowUpAfterSpeak = false;
 
 const feedbackMatchesTranscript = computed(() => {
   const draft = draftText.value.trim();
@@ -553,6 +555,7 @@ function handleVoiceLevel(levelUpdate: VoiceLevelUpdate) {
   micLevel.value = levelUpdate.level;
   speechActive.value = levelUpdate.speechActive;
   // Barge-in: stop TTS when the user starts talking over a spoken reply.
+  // stopSpeaking also opens any deferred follow-up capture window.
   if (
     bargeInEnabled.value &&
     levelUpdate.speechActive &&
@@ -638,7 +641,9 @@ function handleVoiceUpdate(update: VoiceUpdate) {
       scheduleSilenceEnd();
     }
   } else if (update.wakeTriggered && state.value === "listening") {
-    scheduleSilenceEnd();
+    // After bare "Hey Acuract", keep the mic open for the Rust idle window.
+    // Mid-turn silence only starts once real speech arrives (partial/final).
+    clearSilenceTimer();
   }
 
   if (update.turnEnded) {
@@ -1185,6 +1190,8 @@ async function startListening(opts: { fromWake?: boolean; fromFollowUp?: boolean
   if (inputLocked.value && state.value !== "idle" && state.value !== "error") {
     return;
   }
+  // Talk / wake / follow-up takes the mic; do not leave a deferred follow-up pending.
+  pendingFollowUpAfterSpeak = false;
   // Allow Talk while feedback loads so the finished utterance can queue.
   stopSpeaking({ resumeWake: false });
   disarmWake();
@@ -1429,6 +1436,10 @@ async function requestFeedback(opts: { auto?: boolean } = {}) {
         voiceMode.value === "wake" &&
         replyReady &&
         turnQueue.value.length === 0;
+      const willAutoSpeak =
+        replyReady &&
+        autoSpeakEnabled.value &&
+        isSpeechSynthesisAvailable();
       if (canFollowUp) {
         transcript.value = [];
         draftText.value = "";
@@ -1437,11 +1448,23 @@ async function requestFeedback(opts: { auto?: boolean } = {}) {
         turnComplete.value = false;
         autoFeedbackPending = false;
         validationMessage.value = "";
-        await beginFollowUpListening();
+        // Speak first, then open the full follow-up window so TTS does not
+        // burn the Rust idle timeout before the clinician can reply.
+        if (willAutoSpeak) {
+          pendingFollowUpAfterSpeak = true;
+          speakFeedback(feedback.value, { auto: true });
+        } else {
+          pendingFollowUpAfterSpeak = false;
+          await beginFollowUpListening();
+        }
       } else if (turnQueue.value.length === 0) {
+        pendingFollowUpAfterSpeak = false;
         armWakeIfReady();
-      }
-      if (replyReady && autoSpeakEnabled.value) {
+        if (willAutoSpeak) {
+          speakFeedback(feedback.value, { auto: true });
+        }
+      } else if (willAutoSpeak) {
+        pendingFollowUpAfterSpeak = false;
         speakFeedback(feedback.value, { auto: true });
       } else if (turnQueue.value.length > 0) {
         processQueuedTurnIfAny();
@@ -1500,11 +1523,18 @@ function speakFeedback(
   utterance.onend = () => {
     assistantSpeaking.value = false;
     if (opts.closerAck) {
+      pendingFollowUpAfterSpeak = false;
       armWakeIfReady();
       return;
     }
     if (turnQueue.value.length > 0) {
+      pendingFollowUpAfterSpeak = false;
       processQueuedTurnIfAny();
+      return;
+    }
+    if (pendingFollowUpAfterSpeak) {
+      pendingFollowUpAfterSpeak = false;
+      void beginFollowUpListening();
       return;
     }
     if (followUpListening.value) {
@@ -1520,6 +1550,11 @@ function speakFeedback(
     if (!opts.auto) {
       feedbackError.value = t("errors.speakFailed");
     }
+    if (pendingFollowUpAfterSpeak) {
+      pendingFollowUpAfterSpeak = false;
+      void beginFollowUpListening();
+      return;
+    }
     if (!followUpListening.value && state.value === "idle") {
       armWakeIfReady();
     }
@@ -1533,6 +1568,12 @@ function stopSpeaking(opts: { resumeWake?: boolean } = {}) {
   }
   const wasSpeaking = assistantSpeaking.value;
   assistantSpeaking.value = false;
+  // Stopping a deferred auto-speak reply should still open follow-up capture.
+  if (pendingFollowUpAfterSpeak) {
+    pendingFollowUpAfterSpeak = false;
+    void beginFollowUpListening();
+    return;
+  }
   if (
     wasSpeaking &&
     opts.resumeWake !== false &&

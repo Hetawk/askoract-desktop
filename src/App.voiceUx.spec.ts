@@ -291,6 +291,23 @@ describe("live voice feedback", () => {
     expect(mocks.requestDemoFeedback).toHaveBeenCalledTimes(1);
     expect(wrapper.get('[data-testid="heard-hint"]').text()).toContain("I didn’t catch that");
   });
+
+  it("keeps the mic open after bare wake instead of ending on mid-turn silence", async () => {
+    vi.useFakeTimers();
+    mountWithI18n(App);
+    await flushPromises();
+
+    sendUpdate({ state: "listening", wakeTriggered: true });
+    await flushPromises();
+    expect(mocks.stopVoiceCapture).not.toHaveBeenCalled();
+
+    // Mid-turn silence is 2.8s; bare wake must wait for Rust idle (~22s), not UI silence.
+    await vi.advanceTimersByTimeAsync(5_000);
+    await flushPromises();
+    expect(mocks.stopVoiceCapture).not.toHaveBeenCalled();
+
+    vi.useRealTimers();
+  });
 });
 
 describe("multi-turn follow-up listening", () => {
@@ -339,6 +356,7 @@ describe("multi-turn follow-up listening", () => {
   });
 
   it("arms follow-up listening after a reply and sends a second turn without wake", async () => {
+    localStorage.setItem("askoract.desktop.autoSpeak", "0");
     const wrapper = mountWithI18n(App);
     await flushPromises();
 
@@ -375,7 +393,67 @@ describe("multi-turn follow-up listening", () => {
     expect(wrapper.get('[data-testid="transcript-history"]').text()).toContain("First reply.");
   });
 
+  it("defers follow-up until auto-speak finishes so TTS does not burn the idle window", async () => {
+    localStorage.setItem("askoract.desktop.autoSpeak", "1");
+    const spoken: Array<{ onend: ((ev: Event) => void) | null }> = [];
+    class FakeUtterance {
+      text: string;
+      lang = "";
+      onstart: ((ev: Event) => void) | null = null;
+      onend: ((ev: Event) => void) | null = null;
+      onerror: ((ev: Event) => void) | null = null;
+      constructor(text: string) {
+        this.text = text;
+      }
+    }
+    const speak = vi.fn((utterance: FakeUtterance) => {
+      spoken.push(utterance);
+      utterance.onstart?.(new Event("start"));
+    });
+    Object.defineProperty(window, "SpeechSynthesisUtterance", {
+      configurable: true,
+      writable: true,
+      value: FakeUtterance,
+    });
+    Object.defineProperty(window, "speechSynthesis", {
+      configurable: true,
+      writable: true,
+      value: {
+        speak,
+        cancel: vi.fn(),
+        speaking: false,
+        pending: false,
+        paused: false,
+        getVoices: () => [],
+        addEventListener: vi.fn(),
+        removeEventListener: vi.fn(),
+        dispatchEvent: vi.fn(),
+      },
+    });
+
+    const wrapper = mountWithI18n(App);
+    await flushPromises();
+
+    sendUpdate({ state: "listening", wakeTriggered: true, text: "What is happening now?" });
+    await flushPromises();
+    mocks.startVoiceCapture.mockClear();
+    sendUpdate({ state: "idle", turnEnded: true });
+    await flushPromises();
+
+    expect(mocks.requestDemoFeedback).toHaveBeenCalledTimes(1);
+    expect(speak).toHaveBeenCalled();
+    // Follow-up must wait until the spoken reply ends.
+    expect(mocks.startVoiceCapture).not.toHaveBeenCalled();
+    expect(wrapper.get('[data-testid="agent-status"]').text()).toMatch(/Speaking|Thinking|Preparing/i);
+
+    spoken[0]?.onend?.(new Event("end"));
+    await flushPromises();
+    expect(mocks.startVoiceCapture).toHaveBeenCalled();
+    expect(wrapper.get('[data-testid="voice-state-line"]').text()).toContain("follow-up");
+  });
+
   it("returns to wake-wait when follow-up ends with silence", async () => {
+    localStorage.setItem("askoract.desktop.autoSpeak", "0");
     const wrapper = mountWithI18n(App);
     await flushPromises();
 
