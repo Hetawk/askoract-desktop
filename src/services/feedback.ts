@@ -1,3 +1,5 @@
+import type { ChatModel } from "./modelPreferences";
+
 export interface DemoFeedbackResult {
   feedback: string;
   model: string;
@@ -29,6 +31,7 @@ export async function checkDemoApi(): Promise<boolean> {
 
 export async function requestDemoFeedback(
   transcript: string,
+  model: ChatModel,
 ): Promise<DemoFeedbackResult> {
   let response: Response;
   try {
@@ -38,6 +41,7 @@ export async function requestDemoFeedback(
       body: JSON.stringify({
         transcript,
         confirmed_non_sensitive: true,
+        model,
       }),
     });
   } catch {

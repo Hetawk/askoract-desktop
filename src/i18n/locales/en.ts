@@ -6,7 +6,7 @@ export const en = {
     windowTitle: "AskOrAct Desktop",
     localFirst: "Local-first",
     footer:
-      "Research / recommend-only · AskOrAct does not diagnose, prescribe, write charts, or actuate robots · Audio and camera frames stay on this device unless you request a response.",
+      "Research / recommend-only · AskOrAct does not diagnose, prescribe, write charts, or actuate robots · Audio stays on this device unless Spark Whisper is selected; response text goes to Spark only when a Spark model is selected.",
     controlsAria: "Conversation controls and tools",
     toolsAria: "Conversation tools",
     tabFeedback: "Response",
@@ -89,6 +89,27 @@ export const en = {
     speechEn: "EN",
     speechZh: "中文",
     speechFr: "FR",
+    chatModel: "Response model",
+    chatModelHint:
+      "Choose Spark for local inference, or the configured endpoint as an explicit fallback. The configured endpoint may be remote.",
+    configuredChatModel: "Configured endpoint · may be remote",
+    speechInputModel: "Speech recognition",
+    speechInputModelHint:
+      "Whisper Tiny stays on this device. Spark Whisper Base is not connected to desktop capture yet.",
+    whisperTiny: "Whisper Tiny · this device",
+    whisperBaseSpark: "Whisper Base · Spark",
+    whisperBaseSparkUnavailable: "Whisper Base · Spark (not connected yet)",
+    speechOutputEngine: "Speech output",
+    speechOutputEngineHint:
+      "System voices stay on this device. Spark Kokoro is not connected to desktop playback yet.",
+    systemSpeech: "System speech · this device",
+    kokoroSpark: "Kokoro · Spark",
+    kokoroSparkUnavailable: "Kokoro · Spark (not connected yet)",
+    speechVoice: "Voice",
+    systemVoiceDefault: "System default voice",
+    sparkVoiceHint: "Choose an installed Kokoro voice on Spark.",
+    sparkVoicesUnavailable:
+      "Spark voices are not reachable yet. Check the SSH tunnel and voice service.",
     defaultMode: "Default voice mode",
   },
   voice: {

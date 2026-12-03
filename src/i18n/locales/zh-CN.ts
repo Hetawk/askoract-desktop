@@ -8,7 +8,7 @@ export const zhCN: MessageSchema = {
     windowTitle: "AskOrAct 桌面版",
     localFirst: "本地优先",
     footer:
-      "研究 / 仅建议 · AskOrAct 不诊断、不开方、不写病历、不驱动机器人 · 除非您请求回复，音频与摄像头画面均留在本机。",
+      "研究 / 仅建议 · AskOrAct 不诊断、不开方、不写病历、不驱动机器人 · 除非选择 Spark Whisper，音频均留在本机；仅选择 Spark 模型时回复文本才会发送到 Spark。",
     controlsAria: "对话控制与工具",
     toolsAria: "对话工具",
     tabFeedback: "回复",
@@ -91,6 +91,27 @@ export const zhCN: MessageSchema = {
     speechEn: "EN",
     speechZh: "中文",
     speechFr: "FR",
+    chatModel: "回复模型",
+    chatModelHint:
+      "选择 Spark 进行本地推理，或明确选择已配置的备用端点。备用端点可能是远程服务。",
+    configuredChatModel: "已配置端点 · 可能为远程服务",
+    speechInputModel: "语音识别",
+    speechInputModelHint:
+      "Whisper Tiny 在本机运行。Spark Whisper Base 尚未接入桌面语音采集。",
+    whisperTiny: "Whisper Tiny · 本机",
+    whisperBaseSpark: "Whisper Base · Spark",
+    whisperBaseSparkUnavailable: "Whisper Base · Spark（尚未连接）",
+    speechOutputEngine: "语音输出",
+    speechOutputEngineHint:
+      "系统语音在本机运行。Spark Kokoro 尚未接入桌面语音播放。",
+    systemSpeech: "系统语音 · 本机",
+    kokoroSpark: "Kokoro · Spark",
+    kokoroSparkUnavailable: "Kokoro · Spark（尚未连接）",
+    speechVoice: "声音",
+    systemVoiceDefault: "系统默认声音",
+    sparkVoiceHint: "选择 Spark 上已安装的 Kokoro 声音。",
+    sparkVoicesUnavailable:
+      "暂时无法访问 Spark 声音。请检查 SSH 隧道和语音服务。",
     defaultMode: "默认语音模式",
   },
   voice: {

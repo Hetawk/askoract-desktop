@@ -73,6 +73,13 @@ import {
 } from "./services/whisperModel";
 import { checkDemoApi, requestDemoFeedback } from "./services/feedback";
 import {
+  persistChatModel,
+  persistSystemSpeechVoice,
+  readStoredChatModel,
+  readStoredSystemSpeechVoice,
+  type ChatModel,
+} from "./services/modelPreferences";
+import {
   sanitizeHeardHint,
   stripTranscriptNoise,
   validateTranscriptDraft,
@@ -148,6 +155,9 @@ const assistantSpeaking = ref(false);
 const autoSpeakEnabled = ref(readStoredAutoSpeak());
 const bargeInEnabled = ref(readStoredBargeIn());
 const speechLanguage = ref<SpeechLanguage>(readStoredSpeechLanguage());
+const chatModel = ref<ChatModel>(readStoredChatModel());
+const systemSpeechVoice = ref(readStoredSystemSpeechVoice());
+const systemVoices = ref<Array<{ id: string; label: string }>>([]);
 const turnQueue = ref<QueuedTurn[]>([]);
 const queueNotice = ref("");
 const feedbackElapsedMs = ref(0);
@@ -1127,6 +1137,8 @@ function startModelPoll() {
 
 onMounted(async () => {
   window.addEventListener("keydown", onKeydown);
+  refreshSystemVoices();
+  window.speechSynthesis?.addEventListener("voiceschanged", refreshSystemVoices);
   void applyWindowTitle();
   void refreshApiStatus();
   try {
@@ -1185,6 +1197,7 @@ onMounted(async () => {
 
 onUnmounted(() => {
   window.removeEventListener("keydown", onKeydown);
+  window.speechSynthesis?.removeEventListener("voiceschanged", refreshSystemVoices);
   clearSilenceTimer();
   clearHeardHint();
   stopModelPoll();
@@ -1437,7 +1450,7 @@ async function requestFeedback(opts: { auto?: boolean } = {}) {
   validationMessage.value = "";
   disarmWake();
   try {
-    const result = await requestDemoFeedback(text);
+    const result = await requestDemoFeedback(text, chatModel.value);
     if (requestId !== feedbackRequestId) {
       return;
     }
@@ -1521,6 +1534,26 @@ function setSpeechLanguage(lang: SpeechLanguage) {
   persistSpeechLanguage(lang);
 }
 
+function setChatModel(model: ChatModel) {
+  chatModel.value = model;
+  persistChatModel(model);
+}
+
+function setSystemSpeechVoice(voice: string) {
+  systemSpeechVoice.value = voice;
+  persistSystemSpeechVoice(voice);
+}
+
+function refreshSystemVoices() {
+  if (!("speechSynthesis" in window)) {
+    systemVoices.value = [];
+    return;
+  }
+  systemVoices.value = window.speechSynthesis
+    .getVoices()
+    .map((voice) => ({ id: voice.voiceURI, label: `${voice.name} (${voice.lang})` }));
+}
+
 function speakFeedback(
   text: string,
   opts: { auto?: boolean; closerAck?: boolean } = {},
@@ -1538,6 +1571,10 @@ function speakFeedback(
   window.speechSynthesis.cancel();
   const utterance = new SpeechSynthesisUtterance(trimmed);
   utterance.lang = speechLanguageToBcp47(speechLanguage.value);
+  utterance.voice =
+    window.speechSynthesis
+      .getVoices()
+      .find((voice) => voice.voiceURI === systemSpeechVoice.value) ?? null;
   utterance.onstart = () => {
     assistantSpeaking.value = true;
     clearSilenceTimer();
@@ -1731,9 +1768,21 @@ function stopSpeaking(opts: { resumeWake?: boolean } = {}) {
             :auto-speak-enabled="autoSpeakEnabled"
             :barge-in-enabled="bargeInEnabled"
             :speech-language="speechLanguage"
+            :chat-model="chatModel"
+            :speech-input-model="'whisper-tiny'"
+            :speech-output-engine="'system'"
+            :speech-output-voice="'af_heart'"
+            :system-speech-voice="systemSpeechVoice"
+            :system-voices="systemVoices"
+            :spark-voices="[]"
+            :spark-whisper-available="false"
+            :spark-kokoro-available="false"
+            :native-app="nativeApp"
             @update:auto-speak-enabled="setAutoSpeakEnabled"
             @update:barge-in-enabled="setBargeInEnabled"
             @update:speech-language="setSpeechLanguage"
+            @update:chat-model="setChatModel"
+            @update:system-speech-voice="setSystemSpeechVoice"
           />
 
           <HowToUseGuide class="shrink-0" />

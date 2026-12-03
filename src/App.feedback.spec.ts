@@ -127,8 +127,31 @@ describe("auto feedback request lifecycle", () => {
 
     expect(mocks.requestDemoFeedback).toHaveBeenCalledWith(
       "Please clarify this referral question for the team.",
+      "qwen3-8b",
     );
     expect(wrapper.text()).toContain("Recommend asking for the missing referral details.");
+  });
+
+  it("sends feedback to the selected Spark model", async () => {
+    mocks.requestDemoFeedback.mockResolvedValue({
+      feedback: "Ask for the missing context.",
+      model: "qwen3-32b",
+    });
+
+    const wrapper = mountWithI18n(App);
+    await flushPromises();
+    await wrapper.get('[data-testid="advanced-settings-toggle"]').trigger("click");
+    await wrapper.get('[data-testid="chat-model"]').setValue("qwen3-32b");
+
+    await completeTurnWithTranscript(
+      wrapper,
+      "Please clarify this referral question for the team.",
+    );
+
+    expect(mocks.requestDemoFeedback).toHaveBeenCalledWith(
+      "Please clarify this referral question for the team.",
+      "qwen3-32b",
+    );
   });
 
   it("queues stray transcript chunks while a response is in progress", async () => {
@@ -147,6 +170,7 @@ describe("auto feedback request lifecycle", () => {
     await completeTurnWithTranscript(wrapper, "First clear sentence for feedback request.");
     expect(mocks.requestDemoFeedback).toHaveBeenCalledWith(
       "First clear sentence for feedback request.",
+      "qwen3-8b",
     );
 
     sendVoiceUpdate?.({ state: "idle", text: "Another sentence arrives after submit." });

@@ -1,0 +1,16 @@
+[Unit]
+Description=AskOrAct local Qwen3-8B inference service
+After=network.target
+
+[Service]
+Type=simple
+WorkingDirectory=%h
+Environment=HF_HUB_OFFLINE=1
+Environment=TRANSFORMERS_OFFLINE=1
+ExecStart=%h/miniconda3/bin/python -m vllm.entrypoints.openai.api_server --model %h/models/Qwen3-8B --served-model-name qwen3-8b --host 127.0.0.1 --port 18914 --max-model-len 1024 --max-num-seqs 1 --gpu-memory-utilization 0.20 --trust-remote-code --disable-log-requests
+Restart=on-failure
+RestartSec=10
+UMask=0077
+
+[Install]
+WantedBy=default.target

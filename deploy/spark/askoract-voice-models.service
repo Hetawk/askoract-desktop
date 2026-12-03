@@ -1,0 +1,16 @@
+[Unit]
+Description=AskOrAct local Whisper Base and Kokoro voice service
+After=network.target askoract-qwen3-8b.service askoract-qwen3-32b.service
+
+[Service]
+Type=simple
+WorkingDirectory=%h
+Environment=HF_HUB_OFFLINE=1
+Environment=TRANSFORMERS_OFFLINE=1
+ExecStart=%h/venvs/askoract-voice/bin/python %h/services/askoract-models/spark_voice_service.py --host 127.0.0.1 --port 18916
+Restart=on-failure
+RestartSec=10
+UMask=0077
+
+[Install]
+WantedBy=default.target
