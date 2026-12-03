@@ -39,7 +39,7 @@ const props = withDefaults(
     feedbackMatchesTranscript: true,
     assistantSpeaking: false,
     inputLocked: false,
-    wakePhrase: "Hey AskOrAct",
+    wakePhrase: "Hey Acuract",
     partialText: "",
     voiceMode: "wake",
     followUpListening: false,

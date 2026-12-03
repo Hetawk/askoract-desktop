@@ -147,7 +147,7 @@ impl VadGate {
 }
 
 /// Minimum number of genuinely voiced ~100 ms frames a wake segment needs
-/// before Whisper is asked to decode it ("Hey AskOrAct" is ~1 s).
+/// before Whisper is asked to decode it ("Hey Acuract" is ~1 s).
 pub const WAKE_MIN_VOICED_FRAMES: usize = 4;
 
 /// Gate for idle wake decoding: tiny noise bursts never reach Whisper.
@@ -390,49 +390,43 @@ const GREETING_TOKENS: &[&str] = &[
     "hey", "hi", "ok", "okay", "a", "eh", "hay", "ey", "ay", "he", "hei", "hello",
 ];
 
+/// Default hands-free wake phrase (agent name Acuract; product brand AskOrAct).
+pub const DEFAULT_WAKE_PHRASE: &str = "Hey Acuract";
+
 const WAKE_TARGET_VARIANTS: &[&str] = &[
-    "askoract",
-    "askoraxt",
-    "askorax",
-    "askoracked",
-    "askorack",
-    "askoracts",
-    "askoractt",
-    "askreact",
-    "askoreact",
-    "askorreact",
-    "askorrect",
-    "askcorrect",
-    "askforact",
-    "askouract",
-    "askoact",
-    "askallact",
-    "askact",
-    "ascorrect",
-    "escoract",
-    "oscaract",
-    "askorart",
-    "askoratt",
-    "askit",
-    "askart",
-    "askoret",
+    "acuract",
+    "accuract",
+    "accurate",
+    "acurakt",
+    "akuract",
+    "akurakt",
+    "acureact",
+    "occuract",
+    "acorrect",
+    "accureact",
+    "acuracked",
+    "acuracts",
+    "akuracked",
+    "ahcureact",
+    "uhcureact",
+    "acurect",
+    "accurakt",
 ];
 
 /// Greetings Whisper-tiny reliably produces for "Hey". These need a strong
 /// target match before they count (a bare "he"/"a" is common in conversation).
 const WEAK_GREETING_TOKENS: &[&str] = &["he", "a", "eh", "ey", "ay"];
 
-/// Consonant skeleton of "askoract" (vowels dropped, voiced/unvoiced and
-/// c/k/x sounds folded together, repeats collapsed).
-const WAKE_TARGET_SKELETON: &str = "skrkt";
+/// Consonant skeleton of "acuract" (vowels dropped, voiced/unvoiced and
+/// c/k/x sounds folded together, repeats collapsed): Ah-KYUR-akt / uh-cure-act.
+const WAKE_TARGET_SKELETON: &str = "krkt";
 
-/// Skeletons of mishearings that sound alike but sit too far from the target
-/// for edit distance alone. Observed from `ggml-tiny` on "Hey AskOrAct":
-/// "ox odds" -> `ksts`, "acts art" -> `ktsrt`, "ax or act" -> `ksrkt`.
-const WAKE_ALIAS_SKELETONS: &[&str] = &["ksts", "ktsrt", "ksrkt", "ktsrkt"];
+/// Skeletons of sound-alikes that sit a step off the exact target.
+/// "accurate" → `krt`; "a cure act" / "occur act" share `krkt` via Exact.
+const WAKE_ALIAS_SKELETONS: &[&str] = &["krt", "krkts", "krktk"];
 
-/// Reduce text to a rough consonant skeleton so that "ask or act",
-/// "acts art", "ox odds" and "ask a rat" can be compared by sound rather than
+/// Reduce text to a rough consonant skeleton so that "a cure act",
+/// "accurate", and "occur act" can be compared by sound rather than
 /// by spelling. Not a general phonetic algorithm: tuned for the wake word.
 fn phonetic_skeleton(text: &str) -> String {
     let mut s: String = text
@@ -470,19 +464,19 @@ fn phonetic_skeleton(text: &str) -> String {
 enum WakeMatch {
     /// Known spelling variant, or identical consonant skeleton.
     Exact,
-    /// Known sound-alike skeleton (e.g. "ox odds").
+    /// Known sound-alike skeleton (e.g. "accurate" → `krt`).
     Alias,
     /// Within a small edit distance; only trusted after a strong greeting.
     Near,
 }
 
 /// Score how well `joined` (one to four concatenated words) sounds like
-/// "askoract". `None` means "not the wake word".
+/// "acuract". `None` means "not the wake word".
 fn score_wake_target(joined: &str) -> Option<WakeMatch> {
     if joined.len() < 6 || joined.len() > 16 {
         return None;
     }
-    if joined == "askoract" || WAKE_TARGET_VARIANTS.contains(&joined) {
+    if joined == "acuract" || WAKE_TARGET_VARIANTS.contains(&joined) {
         return Some(WakeMatch::Exact);
     }
     let skeleton = phonetic_skeleton(joined);
@@ -492,21 +486,13 @@ fn score_wake_target(joined: &str) -> Option<WakeMatch> {
     if WAKE_ALIAS_SKELETONS.contains(&skeleton.as_str()) {
         return Some(WakeMatch::Alias);
     }
-    if joined.len() <= 12 && levenshtein(joined, "askoract") <= 2 {
+    if joined.len() <= 12 && levenshtein(joined, "acuract") <= 2 {
+        // "askoract" (old product wake) is edit-distance 3 from "acuract" and
+        // must stay off; spelling Near covers close agent-name misspellings only.
         return Some(WakeMatch::Near);
     }
-    // "AskOrAct" starts with a vowel sound; this keeps "scarecrow"/"screech"
-    // from matching on the skeleton alone.
-    let starts_with_vowel = joined
-        .chars()
-        .next()
-        .is_some_and(|c| matches!(c, 'a' | 'e' | 'i' | 'o' | 'u'));
-    if starts_with_vowel
-        && skeleton.len() >= 4
-        && levenshtein(&skeleton, WAKE_TARGET_SKELETON) <= 1
-    {
-        return Some(WakeMatch::Near);
-    }
+    // Do not fuzzy-match skeletons within edit distance 1: "askoract" → `skrkt`
+    // is one deletion from `krkt` and would false-wake on the old phrase.
     None
 }
 
@@ -519,7 +505,7 @@ fn clean_trailing_after_wake(raw_after: &str) -> String {
     clean_whisper_text(trimmed).unwrap_or_default()
 }
 
-/// Detect `"Hey AskOrAct"` (or a custom wake phrase) in Whisper output,
+/// Detect `"Hey Acuract"` (or a custom wake phrase) in Whisper output,
 /// tolerating common tiny-model splits/misspellings, and return any trailing
 /// utterance spoken in the same segment.
 pub fn match_wake_phrase(raw: &str, custom_phrase: Option<&str>) -> Option<String> {
@@ -535,7 +521,7 @@ pub fn match_wake_phrase(raw: &str, custom_phrase: Option<&str>) -> Option<Strin
 
     if let Some(phrase) = custom_phrase {
         let needle_words = normalize_alnum_words(phrase);
-        if !needle_words.is_empty() && needle_words != ["hey", "askoract"] {
+        if !needle_words.is_empty() && needle_words != ["hey", "acuract"] {
             if spans.len() >= needle_words.len() {
                 for start in 0..=spans.len() - needle_words.len() {
                     if spans[start..start + needle_words.len()]
@@ -588,10 +574,12 @@ pub fn match_wake_phrase(raw: &str, custom_phrase: Option<&str>) -> Option<Strin
             }
         }
 
-        // If Whisper clipped the initial "Hey" and heard the unique brand word directly.
-        if spans[i].norm == "askoract"
-            || ((7..=10).contains(&spans[i].norm.len())
-                && levenshtein(&spans[i].norm, "askoract") <= 1)
+        // Bare agent name (direct invocation). Keep this tight so common words
+        // like "accurate" only wake after a greeting, not mid-sentence.
+        if spans[i].norm == "acuract"
+            || ((7..=9).contains(&spans[i].norm.len())
+                && spans[i].norm != "accurate"
+                && levenshtein(&spans[i].norm, "acuract") <= 1)
         {
             let end_byte = spans[i].end_byte;
             return Some(clean_trailing_after_wake(&collapsed[end_byte..]));
@@ -763,45 +751,42 @@ mod tests {
 
     #[test]
     fn matches_wake_phrase_variants_and_preserves_trailing_turn() {
-        assert_eq!(match_wake_phrase("Hey AskOrAct.", None), Some(String::new()));
+        assert_eq!(match_wake_phrase("Hey Acuract.", None), Some(String::new()));
         assert_eq!(
-            match_wake_phrase("Hey ask or act, what should we check first?", None),
+            match_wake_phrase("Hey a cure act, what should we check first?", None),
             Some("what should we check first?".to_owned())
         );
-        assert_eq!(match_wake_phrase("A ask or act", None), Some(String::new()));
-        assert_eq!(match_wake_phrase("Hey ask-o-react!", None), Some(String::new()));
-        assert_eq!(match_wake_phrase("Hey ask correct", None), Some(String::new()));
-        assert_eq!(match_wake_phrase("AskOrAct, help me review", None), Some("help me review".to_owned()));
-        assert_eq!(match_wake_phrase("[BLANK_AUDIO] Hey AskOrAct", None), Some(String::new()));
+        assert_eq!(match_wake_phrase("Hey accurate", None), Some(String::new()));
+        assert_eq!(match_wake_phrase("Hello Acuract!", None), Some(String::new()));
+        assert_eq!(match_wake_phrase("Hi Acuract", None), Some(String::new()));
+        assert_eq!(
+            match_wake_phrase("Acuract, help me review", None),
+            Some("help me review".to_owned())
+        );
+        assert_eq!(match_wake_phrase("[BLANK_AUDIO] Hey Acuract", None), Some(String::new()));
 
-        // Must NOT false-trigger on regular speech without greeting.
         assert_eq!(match_wake_phrase("Should we ask or act now?", None), None);
         assert_eq!(match_wake_phrase("Hey doctor please review this.", None), None);
         assert_eq!(match_wake_phrase("Thank you.", None), None);
     }
 
     #[test]
-    fn matches_real_ggml_tiny_mishearings_from_the_live_log() {
-        // Exact transcripts Whisper ggml-tiny produced for "Hey AskOrAct".
-        assert_eq!(match_wake_phrase("Hey, ox odds", None), Some(String::new()));
-        assert_eq!(match_wake_phrase("He acts art.", None), Some(String::new()));
-        assert_eq!(match_wake_phrase(" Hey, ox odds", None), Some(String::new()));
-    }
-
-    #[test]
-    fn matches_other_plausible_tiny_mishearings() {
+    fn matches_pronunciation_and_common_mishearings() {
+        // Ah-KYUR-akt / uh-cure-act style splits and near-spellings.
         for heard in [
-            "hey ask or act",
-            "Hey askoract",
-            "Hey acts art",
-            "hey ask a rat",
-            "Hey, ask or act.",
-            "hey oscar act",
-            "hi ask or act",
-            "okay ask or act",
-            "hey ax or act",
-            "Hey ask her act",
-            "hay askoract",
+            "Hey Acuract",
+            "hey acuract",
+            "Hey accurate",
+            "Hey, a cure act",
+            "hey a cur act",
+            "Hey occur act",
+            "hey uh cure act",
+            "hey ah cure act",
+            "hi accurate",
+            "okay acuract",
+            "hay acuract",
+            "Hey aku react",
+            "Acuract",
         ] {
             assert_eq!(
                 match_wake_phrase(heard, None),
@@ -809,31 +794,33 @@ mod tests {
                 "should wake on {heard:?}"
             );
         }
-        assert_eq!(match_wake_phrase("ask or act", None), None, "bare phrase without greeting stays off");
+        assert_eq!(
+            match_wake_phrase("cure act", None),
+            None,
+            "incomplete name without greeting stays off"
+        );
     }
 
     #[test]
     fn single_breath_command_strips_wake_phrase_and_keeps_the_rest() {
         assert_eq!(
-            match_wake_phrase("Hey AskOrAct, what should we ask next?", None),
+            match_wake_phrase("Hey Acuract, what should we ask next?", None),
             Some("what should we ask next?".to_owned())
         );
         assert_eq!(
-            match_wake_phrase("Hey, ox odds, what should we ask next?", None),
+            match_wake_phrase("Hey accurate, what should we ask next?", None),
             Some("what should we ask next?".to_owned())
         );
         assert_eq!(
-            match_wake_phrase("He acts art. Summarize the referral question.", None),
+            match_wake_phrase("Hey a cure act. Summarize the referral question.", None),
             Some("Summarize the referral question.".to_owned())
         );
-        // The first word of the command must not be swallowed into the wake word.
         assert_eq!(
-            match_wake_phrase("Hey ask or act what should we check", None),
+            match_wake_phrase("Hey Acuract what should we check", None),
             Some("what should we check".to_owned())
         );
-        // A phantom after the wake phrase is dropped, not turned into the turn.
         assert_eq!(
-            match_wake_phrase("Hey AskOrAct. Thank you.", None),
+            match_wake_phrase("Hey Acuract. Thank you.", None),
             Some(String::new())
         );
     }
@@ -856,6 +843,9 @@ mod tests {
             "Should we ask or act now?",
             "He acts as the chair.",
             "A cat sat on the mat.",
+            "Hey AskOrAct",
+            "That answer is accurate.",
+            "accurate",
             "",
             "   ",
         ] {
@@ -865,11 +855,11 @@ mod tests {
 
     #[test]
     fn phonetic_skeleton_folds_sound_alikes() {
-        assert_eq!(phonetic_skeleton("askoract"), "skrkt");
-        assert_eq!(phonetic_skeleton("askarat"), "skrt");
-        assert_eq!(phonetic_skeleton("oxodds"), "ksts");
-        assert_eq!(phonetic_skeleton("actsart"), "ktsrt");
-        assert_eq!(phonetic_skeleton("oscaract"), "skrkt");
+        assert_eq!(phonetic_skeleton("acuract"), "krkt");
+        assert_eq!(phonetic_skeleton("accurate"), "krt");
+        assert_eq!(phonetic_skeleton("acureact"), "krkt");
+        assert_eq!(phonetic_skeleton("occuract"), "krkt");
+        assert_eq!(phonetic_skeleton("akuract"), "krkt");
     }
 
     #[test]
@@ -879,8 +869,8 @@ mod tests {
         assert_eq!(sanitize_heard_hint(" . "), None);
         assert_eq!(sanitize_heard_hint("x"), None);
         assert_eq!(
-            sanitize_heard_hint("  Hey,\n ox\todds  "),
-            Some("Hey, ox odds".to_owned())
+            sanitize_heard_hint("  Hey,\n a\tcure  act  "),
+            Some("Hey, a cure act".to_owned())
         );
         let long = (0..60).map(|i| format!("word{i}")).collect::<Vec<_>>().join(" ");
         let hint = sanitize_heard_hint(&long).expect("long speech still hints");
@@ -890,10 +880,10 @@ mod tests {
 
     #[test]
     fn prompt_echo_is_detected_ignoring_case_and_punctuation() {
-        assert!(is_prompt_echo("Glossary: AskOrAct.", "Glossary: AskOrAct."));
-        assert!(is_prompt_echo(" glossary, askoract ", "Glossary: AskOrAct."));
-        assert!(!is_prompt_echo("Hey AskOrAct", "Glossary: AskOrAct."));
-        assert!(!is_prompt_echo("", "Glossary: AskOrAct."));
+        assert!(is_prompt_echo("Glossary: Acuract.", "Glossary: Acuract."));
+        assert!(is_prompt_echo(" glossary, acuract ", "Glossary: Acuract."));
+        assert!(!is_prompt_echo("Hey Acuract", "Glossary: Acuract."));
+        assert!(!is_prompt_echo("", "Glossary: Acuract."));
     }
 
     #[test]
@@ -902,6 +892,6 @@ mod tests {
             match_wake_phrase("Computer check status", Some("Computer")),
             Some("check status".to_owned())
         );
-        assert_eq!(match_wake_phrase("Hey AskOrAct", Some("Computer")), None);
+        assert_eq!(match_wake_phrase("Hey Acuract", Some("Computer")), None);
     }
 }

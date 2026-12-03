@@ -134,7 +134,7 @@ describe("live voice feedback", () => {
     sendUpdate({ state: "listening", text: "what should we", partial: true });
     await flushPromises();
     expect(wrapper.get('[data-testid="transcript-partial"]').text()).toContain("what should we");
-    expect(wrapper.get('[data-testid="transcript-log"]').text()).not.toContain("Say “Hey AskOrAct”");
+    expect(wrapper.get('[data-testid="transcript-log"]').text()).not.toContain("Say “Hey Acuract”");
 
     // A longer interim replaces the previous one instead of stacking.
     sendUpdate({ state: "listening", text: "what should we ask next", partial: true });
@@ -167,10 +167,10 @@ describe("live voice feedback", () => {
     const wrapper = mountWithI18n(App);
     await flushPromises();
 
-    sendHeard({ text: "Hey, ox odds" });
+    sendHeard({ text: "Hey accurate" });
     await flushPromises();
     expect(wrapper.get('[data-testid="heard-hint"]').text()).toBe(
-      "Heard “Hey, ox odds” — say “Hey AskOrAct” or click Talk",
+      "Heard “Hey accurate” — say “Hey Acuract” or click Talk",
     );
 
     await vi.advanceTimersByTimeAsync(5_200);
@@ -194,14 +194,14 @@ describe("live voice feedback", () => {
     await flushPromises();
     await wrapper.get('[data-testid="locale-zh"]').trigger("click");
 
-    sendHeard({ text: "He acts art." });
+    sendHeard({ text: "Hey a cure act." });
     await flushPromises();
     expect(wrapper.get('[data-testid="heard-hint"]').text()).toBe(
-      "听到「He acts art.」— 请说「Hey AskOrAct」或点击「说话」",
+      "听到「Hey a cure act.」— 请说「Hey Acuract」或点击「说话」",
     );
     expect(wrapper.get('[data-testid="voice-mode-wake"]').text()).toBe("唤醒词");
     expect(wrapper.get('[data-testid="voice-mode-direct"]').text()).toBe("直接说话");
-    expect(wrapper.get('[data-testid="voice-state-line"]').text()).toContain("等待「Hey AskOrAct」");
+    expect(wrapper.get('[data-testid="voice-state-line"]').text()).toContain("等待「Hey Acuract」");
   });
 
   it("tells the user when the mic was open but nothing usable was heard", async () => {
@@ -214,7 +214,7 @@ describe("live voice feedback", () => {
     await flushPromises();
 
     expect(wrapper.get('[data-testid="heard-hint"]').text()).toBe(
-      "No speech heard — say “Hey AskOrAct” or click Talk to try again.",
+      "No speech heard — say “Hey Acuract” or click Talk to try again.",
     );
   });
 
@@ -227,7 +227,7 @@ describe("live voice feedback", () => {
     expect(wrapper.get('[data-testid="voice-mode-toggle"]').attributes("role")).toBe("radiogroup");
     expect(wake.attributes("aria-checked")).toBe("true");
     expect(direct.attributes("aria-checked")).toBe("false");
-    expect(wrapper.get('[data-testid="voice-state-line"]').text()).toBe("Waiting for “Hey AskOrAct”");
+    expect(wrapper.get('[data-testid="voice-state-line"]').text()).toBe("Waiting for “Hey Acuract”");
 
     await direct.trigger("click");
     await flushPromises();
@@ -401,7 +401,7 @@ describe("multi-turn follow-up listening", () => {
 
     expect(mocks.requestDemoFeedback.mock.calls.length).toBe(feedbackCalls);
     expect(wrapper.get('[data-testid="voice-state-line"]').text()).toBe(
-      "Waiting for “Hey AskOrAct”",
+      "Waiting for “Hey Acuract”",
     );
     expect(wrapper.find('[data-testid="heard-hint"]').exists()).toBe(false);
   });

@@ -98,7 +98,7 @@ export function agentStatusLabel(
       if (voiceMode === "direct") {
         return t("agent.pressTalk");
       }
-      return t("agent.sayWake", { phrase: wakePhrase.trim() || "Hey AskOrAct" });
+      return t("agent.sayWake", { phrase: wakePhrase.trim() || "Hey Acuract" });
   }
 }
 

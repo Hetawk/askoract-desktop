@@ -7,10 +7,11 @@ language.
 
 ## Unreleased
 
-- **"Hey AskOrAct" is recognized much more reliably.** The local speech model is
-  now primed with the wake word, and the matcher understands how the small
-  model mishears it ("Hey, ox odds", "He acts art"). Saying "Hey AskOrAct, what
-  should we ask next?" in one breath keeps the question.
+- **Default wake phrase is "Hey Acuract".** Agent name Acuract (Ah-KYUR-akt);
+  product UI brand stays AskOrAct. Whisper is primed with a short glossary
+  prompt, and the matcher accepts pronunciation splits such as "hey a cure act"
+  / "hey accurate". Saying "Hey Acuract, what should we ask next?" in one breath
+  keeps the question. Override with `VITE_WAKE_PHRASE`.
 - **You can always see what the mic hears.** Your words appear in the Live
   transcript while you speak. While waiting for the wake phrase, anything heard
   that did not match shows a short, fading "Heard …" hint, and an empty turn

@@ -48,7 +48,7 @@ describe("AskOrAct conversation workstation", () => {
 
     expect(wrapper.text()).toContain("AskOrAct");
     expect(wrapper.text()).toContain("Desktop");
-    expect(wrapper.text()).toContain("Hey AskOrAct");
+    expect(wrapper.text()).toContain("Hey Acuract");
     expect(wrapper.text()).toContain("Live transcript");
     expect(wrapper.text()).toContain("Install model");
     expect(wrapper.text()).toContain("Download model");
@@ -210,10 +210,10 @@ describe("AskOrAct conversation workstation", () => {
 
   it("keeps the transcript empty until speech updates arrive", () => {
     const wrapper = mountWithI18n(TranscriptPanel, {
-      props: { entries: [], state: "idle", wakePhrase: "Hey AskOrAct" },
+      props: { entries: [], state: "idle", wakePhrase: "Hey Acuract" },
     });
 
-    expect(wrapper.text()).toContain("Say “Hey AskOrAct”");
+    expect(wrapper.text()).toContain("Say “Hey Acuract”");
     expect(wrapper.get('[role="log"]').text()).not.toContain("synthetic referral");
   });
 
@@ -304,12 +304,12 @@ describe("AskOrAct conversation workstation", () => {
         state: "idle",
         errorMessage: "",
         agentStatus: "ready",
-        agentStatusLabel: "Say Hey AskOrAct",
+        agentStatusLabel: "Say Hey Acuract",
         wakeSupported: true,
       },
     });
 
-    expect(wrapper.get('[data-testid="agent-status"]').text()).toBe("Say Hey AskOrAct");
+    expect(wrapper.get('[data-testid="agent-status"]').text()).toBe("Say Hey Acuract");
     expect(wrapper.text()).not.toContain("Listening for wake phrase");
     expect(wrapper.text()).not.toContain("Wake listening paused");
   });
@@ -320,7 +320,7 @@ describe("AskOrAct conversation workstation", () => {
         state: "idle",
         errorMessage: "",
         agentStatus: "ready",
-        agentStatusLabel: "Say Hey AskOrAct",
+        agentStatusLabel: "Say Hey Acuract",
         nativeApp: true,
         micLevel: 42,
         speechActive: true,

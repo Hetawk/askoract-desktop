@@ -53,15 +53,15 @@ test.describe("AskOrAct Desktop UI", () => {
 
   test("language toggle switches EN ↔ ZH chrome strings", async ({ page }) => {
     await expect(page.getByTestId("talk")).toHaveText("Talk");
-    await expect(page.getByTestId("transcript-empty")).toContainText("Hey AskOrAct");
-    await expect(page.getByTestId("agent-status")).toContainText("Say Hey AskOrAct");
+    await expect(page.getByTestId("transcript-empty")).toContainText("Hey Acuract");
+    await expect(page.getByTestId("agent-status")).toContainText("Say Hey Acuract");
     await expect(page.getByTestId("recommend-only-footer")).toContainText("recommend-only");
 
     await page.getByTestId("locale-zh").click();
 
     await expect(page.getByTestId("talk")).toHaveText("说话");
     await expect(page.getByRole("heading", { name: "实时转写" })).toBeVisible();
-    await expect(page.getByTestId("agent-status")).toContainText("请说 Hey AskOrAct");
+    await expect(page.getByTestId("agent-status")).toContainText("请说 Hey Acuract");
     await expect(page.getByTestId("recommend-only-footer")).toContainText("仅建议");
     await expect(page.getByRole("tab", { name: "审阅" })).toBeVisible();
     await expect(page.getByRole("tab", { name: "流程" })).toBeVisible();
@@ -111,7 +111,7 @@ test.describe("AskOrAct Desktop UI", () => {
 
   test("wake status label stays stable while idle (no thrashing)", async ({ page }) => {
     const status = page.getByTestId("agent-status");
-    await expect(status).toContainText(/Say Hey AskOrAct|Thinking/);
+    await expect(status).toContainText(/Say Hey Acuract|Thinking/);
 
     const samples: string[] = [];
     for (let i = 0; i < 8; i += 1) {
@@ -123,8 +123,8 @@ test.describe("AskOrAct Desktop UI", () => {
     // Idle chrome may briefly show Thinking during model check, then settle on wake prompt.
     expect(unique.size).toBeLessThanOrEqual(2);
     for (const label of unique) {
-      expect(label).toMatch(/Say Hey AskOrAct|Thinking|请说 Hey AskOrAct|思考中/);
+      expect(label).toMatch(/Say Hey Acuract|Thinking|请说 Hey Acuract|思考中/);
     }
-    expect(samples.at(-1)).toMatch(/Say Hey AskOrAct|请说 Hey AskOrAct/);
+    expect(samples.at(-1)).toMatch(/Say Hey Acuract|请说 Hey Acuract/);
   });
 });

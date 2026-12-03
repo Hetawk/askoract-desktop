@@ -12,23 +12,27 @@ import {
 
 describe("wake phrase matching", () => {
   it("normalizes punctuation and case", () => {
-    expect(normalizeForWakeMatch("Hey, AskOrAct!")).toBe("hey askoract");
+    expect(normalizeForWakeMatch("Hey, Acuract!")).toBe("hey acuract");
   });
 
-  it("detects the default wake phrase and common tiny-model variants", () => {
+  it("detects the default wake phrase and pronunciation variants", () => {
     expect(
-      transcriptContainsWakePhrase("please wait hey askoract can you help", DEFAULT_WAKE_PHRASE),
+      transcriptContainsWakePhrase("please wait hey acuract can you help", DEFAULT_WAKE_PHRASE),
     ).toBe(true);
-    expect(transcriptContainsWakePhrase("Hey ask or act, what should we check?", DEFAULT_WAKE_PHRASE)).toBe(true);
-    expect(transcriptContainsWakePhrase("Hey ask-o-react", DEFAULT_WAKE_PHRASE)).toBe(true);
-    expect(transcriptContainsWakePhrase("A ask or act", DEFAULT_WAKE_PHRASE)).toBe(true);
+    expect(transcriptContainsWakePhrase("Hey a cure act, what should we check?", DEFAULT_WAKE_PHRASE)).toBe(
+      true,
+    );
+    expect(transcriptContainsWakePhrase("Hey accurate", DEFAULT_WAKE_PHRASE)).toBe(true);
+    expect(transcriptContainsWakePhrase("Hello Acuract", DEFAULT_WAKE_PHRASE)).toBe(true);
+    expect(transcriptContainsWakePhrase("Acuract", DEFAULT_WAKE_PHRASE)).toBe(true);
     expect(transcriptContainsWakePhrase("hello there", DEFAULT_WAKE_PHRASE)).toBe(false);
   });
 
-  it("accepts the exact ggml-tiny mishearings from a live session", () => {
-    expect(transcriptContainsWakePhrase("Hey, ox odds", DEFAULT_WAKE_PHRASE)).toBe(true);
-    expect(transcriptContainsWakePhrase("He acts art.", DEFAULT_WAKE_PHRASE)).toBe(true);
-    expect(transcriptContainsWakePhrase("hey ask a rat", DEFAULT_WAKE_PHRASE)).toBe(true);
+  it("accepts pronunciation-style splits from branding notes", () => {
+    expect(transcriptContainsWakePhrase("Hey uh cure act", DEFAULT_WAKE_PHRASE)).toBe(true);
+    expect(transcriptContainsWakePhrase("Hey ah cure act", DEFAULT_WAKE_PHRASE)).toBe(true);
+    expect(transcriptContainsWakePhrase("hey a cur act", DEFAULT_WAKE_PHRASE)).toBe(true);
+    expect(transcriptContainsWakePhrase("hi accurate", DEFAULT_WAKE_PHRASE)).toBe(true);
   });
 
   it("does not wake on ordinary conversation or silence phantoms", () => {
@@ -38,6 +42,8 @@ describe("wake phrase matching", () => {
       "He acts in the play.",
       "Hey, how are you doing today?",
       "Hey doctor, please review this.",
+      "That answer is accurate.",
+      "Hey AskOrAct",
     ]) {
       expect(transcriptContainsWakePhrase(heard, DEFAULT_WAKE_PHRASE)).toBe(false);
     }

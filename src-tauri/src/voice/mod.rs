@@ -329,7 +329,7 @@ pub fn start_wake_listening(
     let phrase = wake_phrase
         .map(|s| s.trim().to_owned())
         .filter(|s| !s.is_empty())
-        .unwrap_or_else(|| "Hey AskOrAct".to_owned());
+        .unwrap_or_else(|| filter::DEFAULT_WAKE_PHRASE.to_owned());
 
     let mut current = state
         .worker
@@ -408,7 +408,7 @@ pub fn start_voice_capture(
     let control = Arc::new(WorkerControl::new(
         MODE_TURN,
         false,
-        "Hey AskOrAct".to_owned(),
+        filter::DEFAULT_WAKE_PHRASE.to_owned(),
     ));
     *current = Some(Arc::clone(&control));
     drop(current);

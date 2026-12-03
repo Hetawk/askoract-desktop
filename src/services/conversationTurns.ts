@@ -2,7 +2,7 @@
  * Multi-turn conversation helpers for AskOrAct Desktop voice UX.
  *
  * After a completed feedback response, wake mode enters a short Follow-up
- * window so the next utterance does not require “Hey AskOrAct” again.
+ * window so the next utterance does not require “Hey Acuract” again.
  * Empty re-wakes must never re-submit the previous draft.
  */
 

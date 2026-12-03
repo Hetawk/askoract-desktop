@@ -26,9 +26,10 @@ control in the header to switch at runtime (dev and packaged installs). The
 choice is stored in `localStorage` under `askoract.desktop.locale` and also
 updates `document.title` / the Tauri window title when available.
 
-**Wake phrase:** the spoken default remains English **`Hey AskOrAct`**
-(override with `VITE_WAKE_PHRASE`). Chinese UI chrome wraps that phrase (e.g.
-`请说 Hey AskOrAct`). No separate Chinese wake variants are shipped in this
+**Wake phrase:** the spoken default is English **`Hey Acuract`** (agent name;
+pronunciation Ah-KYUR-akt / uh-cure-act). Product UI brand stays **AskOrAct**.
+Override with `VITE_WAKE_PHRASE`. Chinese UI chrome wraps that phrase (e.g.
+`请说 Hey Acuract`). No separate Chinese wake variants are shipped in this
 repo; keep English wake recognition stable across locales.
 
 **Installer / Tauri metadata:** `productName` and the NSIS/DMG installer copy
@@ -227,7 +228,7 @@ cannot run Whisper.cpp — local capture still needs the Tauri desktop app (and
 libclang/Rust on Windows when building from source).
 
 **Voice modes.** The Voice card has a **Wake phrase** / **Direct talk** switch
-(saved per user). *Wake phrase* is hands-free: the app waits for "Hey AskOrAct"
+(saved per user). *Wake phrase* is hands-free: the app waits for "Hey Acuract"
 and shows a short "Heard …" hint when speech was heard but did not match.
 *Direct talk* is push-to-talk: **Talk** starts an active turn immediately,
 **Stop** (or `Esc`) ends it, and no idle wake decoding runs. Interim words
@@ -235,7 +236,7 @@ appear in the Live transcript while you speak. Native logging is quiet by
 default; set `ASKORACT_WHISPER_VERBOSE=1` to see full whisper.cpp output and the
 heard text in `[voice]` log lines.
 
-Accuracy note: `ggml-tiny` is fast but weak on the coined word "AskOrAct"; the
+Accuracy note: `ggml-tiny` is fast but weak on the coined name "Acuract"; the
 wake decode is primed with a glossary prompt and a phonetic matcher
 (`src-tauri/src/voice/filter.rs`). A larger model such as `ggml-base` is the
 next accuracy step if tiny is still not enough; it is not offered yet.

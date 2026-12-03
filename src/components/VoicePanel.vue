@@ -55,7 +55,7 @@ const props = withDefaults(
     modelPhase: null,
     modelInstallFailed: false,
     browserCaptureLimited: false,
-    wakePhrase: "Hey AskOrAct",
+    wakePhrase: "Hey Acuract",
     wakeSupported: false,
     inputLocked: false,
     nativeApp: false,
@@ -204,7 +204,7 @@ function onModeKeydown(event: KeyboardEvent) {
   target?.focus();
 }
 
-const phraseLabel = computed(() => props.wakePhrase.trim() || "Hey AskOrAct");
+const phraseLabel = computed(() => props.wakePhrase.trim() || "Hey Acuract");
 
 /** One clear line: is the app waiting for the wake phrase, or transcribing right now? */
 const voiceStatusLine = computed<{ tone: "waiting" | "listening" | "processing"; text: string } | null>(

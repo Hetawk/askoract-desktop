@@ -87,7 +87,7 @@ Supersedes the push-to-talk-first and camera-off-by-default UX above for the
 training workstation loop. Safety boundaries (recommend ≠ execute, fail-closed
 validation, no silent vision upload, audio not persisted) remain.
 
-- **Wake phrase first:** Default phrase is `Hey AskOrAct` (override with
+- **Wake phrase first:** Default phrase is `Hey Acuract` (override with
   `VITE_WAKE_PHRASE`). When the Web Speech API is available, the UI arms
   continuous wake listening while idle. On match, desktop Whisper capture
   starts. An accessible **Talk** control remains as fallback. Esc / **End

@@ -53,15 +53,15 @@ describe("agentStatusLabel", () => {
   it("localizes the ready wake prompt in EN and ZH", () => {
     const en = createAppI18n("en");
     const zh = createAppI18n("zh-CN");
-    expect(agentStatusLabel(en.global.t, "ready", "Hey AskOrAct")).toBe("Say Hey AskOrAct");
-    expect(agentStatusLabel(zh.global.t, "ready", "Hey AskOrAct")).toBe("请说 Hey AskOrAct");
+    expect(agentStatusLabel(en.global.t, "ready", "Hey Acuract")).toBe("Say Hey Acuract");
+    expect(agentStatusLabel(zh.global.t, "ready", "Hey Acuract")).toBe("请说 Hey Acuract");
   });
 
   it("prompts Talk instead of the wake phrase in Direct talk mode", () => {
     const en = createAppI18n("en");
     const zh = createAppI18n("zh-CN");
-    expect(agentStatusLabel(en.global.t, "ready", "Hey AskOrAct", "direct")).toBe("Press Talk");
-    expect(agentStatusLabel(zh.global.t, "ready", "Hey AskOrAct", "direct")).toBe("请点击「说话」");
-    expect(agentStatusLabel(en.global.t, "listening", "Hey AskOrAct", "direct")).toBe("Listening…");
+    expect(agentStatusLabel(en.global.t, "ready", "Hey Acuract", "direct")).toBe("Press Talk");
+    expect(agentStatusLabel(zh.global.t, "ready", "Hey Acuract", "direct")).toBe("请点击「说话」");
+    expect(agentStatusLabel(en.global.t, "listening", "Hey Acuract", "direct")).toBe("Listening…");
   });
 });

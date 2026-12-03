@@ -35,7 +35,7 @@ const PRE_ROLL_MS: usize = 500;
 const WAKE_HANGOVER_FRAMES: usize = 4;
 const WAKE_SILENCE_CHUNKS: usize = 3;
 const WAKE_MIN_MS: usize = 450;
-/// Long enough for a single-breath "Hey AskOrAct, what should we ask next?".
+/// Long enough for a single-breath "Hey Acuract, what should we ask next?".
 const WAKE_MAX_MS: usize = 3_200;
 const WAKE_OVERLAP_MS: usize = 550;
 /// After a decode that produced only silence phantoms, skip further wake
@@ -54,15 +54,12 @@ const PARTIAL_MIN_MS: usize = 900;
 const PARTIAL_GROWTH_MS: usize = 600;
 const PARTIAL_INTERVAL_MS: u64 = 1_200;
 
-/// Whisper biases toward the prompt's vocabulary. "AskOrAct" is a coined
-/// brand name that `ggml-tiny` otherwise hears as "ox odds" / "acts art".
+/// Whisper biases toward the prompt's vocabulary. "Acuract" (Ah-KYUR-akt) is a
+/// coined agent name that `ggml-tiny` may hear as "accurate" / "a cure act".
 ///
-/// Measured on `ggml-tiny` with 20 synthesized single-breath probes: the
-/// obvious `"Hey AskOrAct. AskOrAct."` makes Whisper treat the wake words as
-/// already transcribed and drop them from "Hey AskOrAct, what should we ask
-/// next?" (12/20 woke). A vocabulary-style prompt that is not a prefix of the
-/// utterance kept the brand spelling and woke 20/20.
-pub const WAKE_PROMPT_DEFAULT: &str = "Glossary: AskOrAct.";
+/// Keep this a short glossary entry — not a spoken prefix of the utterance —
+/// so Whisper does not swallow the wake tokens on single-breath commands.
+pub const WAKE_PROMPT_DEFAULT: &str = "Glossary: Acuract.";
 pub const TURN_PROMPT: &str = "AskOrAct clinical assistant.";
 const MAX_PROMPT_CHARS: usize = 96;
 const MAX_PROMPT_TOKENS: usize = 64;
@@ -98,7 +95,7 @@ pub fn sanitize_prompt(text: &str) -> String {
 pub fn wake_initial_prompt(wake_phrase: Option<&str>) -> String {
     let phrase = wake_phrase.map(sanitize_prompt).filter(|p| !p.is_empty());
     match phrase {
-        Some(p) if !p.eq_ignore_ascii_case("hey askoract") => {
+        Some(p) if !p.eq_ignore_ascii_case("hey acuract") => {
             sanitize_prompt(&format!("Glossary: {p}."))
         }
         _ => WAKE_PROMPT_DEFAULT.to_owned(),
@@ -961,19 +958,19 @@ mod tests {
     #[test]
     fn wake_mode_uses_the_wake_phrase_as_initial_prompt() {
         let settings = wake_decode_settings(None);
-        assert_eq!(settings.initial_prompt, "Glossary: AskOrAct.");
+        assert_eq!(settings.initial_prompt, "Glossary: Acuract.");
         assert_eq!(settings.initial_prompt, WAKE_PROMPT_DEFAULT);
-        assert_eq!(wake_decode_settings(Some("Hey AskOrAct")).initial_prompt, WAKE_PROMPT_DEFAULT);
+        assert_eq!(wake_decode_settings(Some("Hey Acuract")).initial_prompt, WAKE_PROMPT_DEFAULT);
         assert_eq!(settings.language, Some("en"));
         assert!(settings.single_segment);
     }
 
     #[test]
     fn real_wake_speech_is_never_mistaken_for_a_prompt_echo() {
-        assert!(!is_prompt_echo("Hey AskOrAct.", WAKE_PROMPT_DEFAULT));
-        assert!(!is_prompt_echo("Hey AskOrAct, what should we ask next?", WAKE_PROMPT_DEFAULT));
-        assert!(!is_prompt_echo("Hey, ox odds", WAKE_PROMPT_DEFAULT));
-        assert!(is_prompt_echo("Glossary: AskOrAct.", WAKE_PROMPT_DEFAULT));
+        assert!(!is_prompt_echo("Hey Acuract.", WAKE_PROMPT_DEFAULT));
+        assert!(!is_prompt_echo("Hey Acuract, what should we ask next?", WAKE_PROMPT_DEFAULT));
+        assert!(!is_prompt_echo("Hey accurate", WAKE_PROMPT_DEFAULT));
+        assert!(is_prompt_echo("Glossary: Acuract.", WAKE_PROMPT_DEFAULT));
         assert!(is_prompt_echo("AskOrAct clinical assistant.", TURN_PROMPT));
     }
 
@@ -1086,8 +1083,10 @@ mod tests {
         let model = std::path::PathBuf::from(appdata)
             .join("com.askoract.desktop")
             .join("ggml-tiny.bin");
-        let wav1 = std::path::PathBuf::from(&temp).join("askoract_wake_probe1.wav");
-        let wav2 = std::path::PathBuf::from(&temp).join("askoract_wake_probe2.wav");
+        // Optional live probes for "Hey Acuract" (Ah-KYUR-akt). Drop
+        // acuract_wake_probe{1,2}.wav under %TEMP% to exercise ggml-tiny end-to-end.
+        let wav1 = std::path::PathBuf::from(&temp).join("acuract_wake_probe1.wav");
+        let wav2 = std::path::PathBuf::from(&temp).join("acuract_wake_probe2.wav");
         if !model.is_file() || !wav1.is_file() || !wav2.is_file() {
             return;
         }

@@ -42,7 +42,7 @@ claim an unrun build, visual review, or accessibility check as passed.
 - Voice status and robot motion must be observable, not invented: physical
   movement indicators require authorized controller telemetry, and the UI must
   never dispatch actuator commands.
-- Wake-phrase-first UX (default `Hey AskOrAct`, configurable) with an
+- Wake-phrase-first UX (default `Hey Acuract`, configurable) with an
   accessible Talk fallback. Local utterance transcription uses Whisper.cpp in
   Tauri; audio must not be uploaded or saved. Web Speech may listen for the
   wake phrase while idle where the runtime supports it.
