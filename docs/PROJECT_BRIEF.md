@@ -118,7 +118,10 @@ dependencies, and release history. See
 [`ADR-0001-desktop-stack-and-repository.md`](./decisions/ADR-0001-desktop-stack-and-repository.md).
 
 The demo API supports feedback only for synthetic, non-sensitive text. It
-does not persist feedback requests or transcripts. The metadata schema stores
+does not persist feedback requests or transcripts on the server. The desktop
+app keeps completed turn text locally (SQLite in Tauri; localStorage for
+`--web`) for on-device history after restart — still no raw audio/video upload.
+The optional PostgreSQL metadata schema stores
 only fixed workflow status and error codes; it has no transcript, audio,
 free-text, or patient-data columns. The API binds to loopback by default.
 Provider retention/training terms have not been independently verified, so

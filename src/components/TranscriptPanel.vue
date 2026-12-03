@@ -78,9 +78,24 @@ watch(
 const emit = defineEmits<{
   "update:draftText": [value: string];
   clearTranscript: [];
+  clearHistory: [];
   speak: [text: string];
   stopSpeaking: [];
 }>();
+
+function formatTurnTime(createdAt?: number): string {
+  if (!createdAt || !Number.isFinite(createdAt)) {
+    return "";
+  }
+  try {
+    return new Intl.DateTimeFormat(undefined, {
+      dateStyle: "short",
+      timeStyle: "short",
+    }).format(new Date(createdAt));
+  } catch {
+    return "";
+  }
+}
 
 const speechAvailable =
   typeof window !== "undefined" &&
@@ -174,9 +189,29 @@ const statusTone = computed(() => {
         :aria-label="t('transcript.historyAria')"
         data-testid="transcript-history"
       >
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <p class="m-0 text-[0.65rem] font-semibold uppercase tracking-wide text-slate-500">
+            {{ t("transcript.historyLocalNote") }}
+          </p>
+          <button
+            class="min-h-8 rounded-md border border-slate-300 bg-white px-2.5 py-1 text-[0.65rem] font-bold text-slate-700 hover:bg-slate-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-cyan-800 disabled:cursor-not-allowed disabled:opacity-50"
+            type="button"
+            data-testid="clear-history"
+            :disabled="inputLocked"
+            @click="emit('clearHistory')"
+          >
+            {{ t("transcript.clearHistory") }}
+          </button>
+        </div>
         <template v-for="turn in history" :key="turn.id">
           <article class="rounded-lg border border-cyan-100 bg-white px-3 py-2.5 shadow-sm sm:px-3.5">
-            <p class="mb-0.5 text-xs font-bold text-cyan-900">{{ t("transcript.you") }}</p>
+            <p class="mb-0.5 flex flex-wrap items-baseline justify-between gap-2 text-xs font-bold text-cyan-900">
+              <span>{{ t("transcript.you") }}</span>
+              <span
+                v-if="formatTurnTime(turn.createdAt)"
+                class="font-medium text-slate-500"
+              >{{ formatTurnTime(turn.createdAt) }}</span>
+            </p>
             <p class="m-0 whitespace-pre-wrap break-words text-base leading-7 text-slate-800 sm:text-lg">
               {{ turn.userText }}
             </p>
@@ -187,6 +222,7 @@ const statusTone = computed(() => {
           >
             <p class="mb-1.5 text-xs font-bold text-cyan-950">
               AskOrAct · {{ turn.model || t("transcript.assistantFallback") }}
+              <span v-if="turn.mode" class="ml-1 font-medium text-cyan-800/80">· {{ turn.mode }}</span>
             </p>
             <p class="m-0 whitespace-pre-wrap break-words text-base leading-7 text-slate-800 sm:text-lg">
               {{ turn.feedback }}

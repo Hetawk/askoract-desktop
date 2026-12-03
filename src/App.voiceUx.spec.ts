@@ -57,6 +57,8 @@ vi.mock("./services/voice", async () => {
 
 vi.mock("./services/updates", () => ({
   checkForDesktopUpdate: vi.fn(async () => null),
+  downloadDesktopUpdate: vi.fn(),
+  relaunchDesktopApp: vi.fn(),
   installDesktopUpdate: vi.fn(),
 }));
 

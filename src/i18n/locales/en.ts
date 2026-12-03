@@ -139,6 +139,8 @@ export const en = {
     staleResponse:
       "This response is based on an earlier turn. Retry if you want an updated reply.",
     historyAria: "Earlier turns",
+    historyLocalNote: "Saved on this device only",
+    clearHistory: "Clear history",
     draftTitle: "Transcript draft",
     lockedBusy: "Locked while busy",
     draftLabel: "Editable transcript draft",
@@ -201,6 +203,12 @@ export const en = {
       security: "Camera blocked in this runtime.",
       unavailable: "No camera API in this runtime.",
       generic: "Camera error — check device and retry.",
+    },
+    tips: {
+      closeBrowserPreview:
+        "Close any Cursor/browser preview of http://127.0.0.1:1420 (and other apps using the camera), then Retry camera. Prefer the native AskOrAct window.",
+      useNativeWindow:
+        "This browser tab does not auto-start the camera so the desktop app can use it. Open the native AskOrAct window, or use ./commands --web when you intentionally want browser capture.",
     },
     quality: {
       ok: "Frame looks usable",
@@ -331,17 +339,24 @@ export const en = {
   },
   update: {
     aria: "Desktop update",
-    available: "AskOrAct Desktop {version} is available",
-    installing: "Installing AskOrAct Desktop {version}",
+    available: "Update available · AskOrAct Desktop {version}",
+    installing: "Downloading AskOrAct Desktop {version}",
+    ready: "Update ready · AskOrAct Desktop {version}",
     failed: "Could not check or install the desktop update",
-    installHint: "Install now and restart the app, or choose Later.",
+    installHint:
+      "Download in the background. You can keep working; only this app needs to restart later — not your computer.",
+    readyHint:
+      "Restart AskOrAct Desktop to finish. Choose Restart later to apply the next time you quit and reopen the app.",
     downloading: "Downloading update…",
     downloadingPct: "Downloading update · {progress}%",
     progressAria: "Update download progress",
-    installRestart: "Install and restart",
-    installingBtn: "Installing…",
+    downloadUpdate: "Download update",
+    installRestart: "Download update",
+    installingBtn: "Downloading…",
+    restartNow: "Restart now",
+    restartLater: "Restart later",
     tryAgain: "Try again",
-    later: "Later",
+    later: "Not now",
   },
 } as const;
 

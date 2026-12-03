@@ -21,6 +21,11 @@ export default defineConfig({
     url: "http://127.0.0.1:1420",
     reuseExistingServer: !process.env.CI,
     timeout: 120_000,
+    env: {
+      ...process.env,
+      // Intentional browser surface so e2e can exercise camera controls.
+      VITE_ASKORACT_SURFACE: "web",
+    },
   },
   projects: [
     {

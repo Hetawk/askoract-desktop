@@ -1,3 +1,4 @@
+mod conversation_store;
 mod voice;
 #[cfg(windows)]
 mod windows_media;
@@ -18,6 +19,8 @@ pub fn run() {
             _ => PermissionResponse::Default,
         })
         .setup(|app| {
+            let store = conversation_store::init_store(app.handle())?;
+            app.manage(store);
             if let Some(window) = app.get_webview_window("main") {
                 let _ = window.with_webview(|webview| {
                     #[cfg(windows)]
@@ -37,7 +40,10 @@ pub fn run() {
             voice::stop_wake_listening,
             voice::set_wake_paused,
             voice::get_audio_diagnostics,
-            voice::open_privacy_settings
+            voice::open_privacy_settings,
+            conversation_store::list_conversation_turns,
+            conversation_store::save_conversation_turn,
+            conversation_store::clear_conversation_turns
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

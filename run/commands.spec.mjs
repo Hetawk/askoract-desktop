@@ -2,6 +2,7 @@
 
 import { describe, expect, it } from "vitest";
 import {
+  buildCaptureSurfaceEnv,
   buildTauriReuseViteConfig,
   decideFrontend,
   inspectVitePort,
@@ -96,6 +97,15 @@ describe("run/commands orchestrator logic", () => {
         beforeDevCommand: null,
         devUrl: "http://127.0.0.1:1420",
       },
+    });
+  });
+
+  it("marks intentional --web Vite as web and Tauri-dev Vite as tauri-dev", () => {
+    expect(buildCaptureSurfaceEnv("vite")).toEqual({
+      VITE_ASKORACT_SURFACE: "web",
+    });
+    expect(buildCaptureSurfaceEnv("tauri")).toEqual({
+      VITE_ASKORACT_SURFACE: "tauri-dev",
     });
   });
 });

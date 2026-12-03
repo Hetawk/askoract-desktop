@@ -29,6 +29,11 @@ import {
   subscribeToVoiceUpdates,
 } from "./services/voice";
 import {
+  clearConversationTurns,
+  loadConversationTurns,
+  saveConversationTurn,
+} from "./services/conversationStore";
+import {
   buildArchivedTurn,
   isSilentFollowUpIdleEnd,
   shouldAutoRequestFeedback,
@@ -49,7 +54,11 @@ import {
   stripTranscriptNoise,
   validateTranscriptDraft,
 } from "./services/transcriptValidation";
-import { checkForDesktopUpdate, installDesktopUpdate } from "./services/updates";
+import {
+  checkForDesktopUpdate,
+  downloadDesktopUpdate,
+  relaunchDesktopApp,
+} from "./services/updates";
 import {
   isWakeSpeechAvailable,
   WakePhraseListener,
@@ -112,10 +121,14 @@ const turnComplete = ref(false);
 /** After a reply, briefly listen for the next utterance without the wake phrase. */
 const followUpListening = ref(false);
 const cameraQualityCue = ref<CameraQualityCue | null>(null);
-const updateStatus = ref<"hidden" | "available" | "downloading" | "error">("hidden");
+const updateStatus = ref<
+  "hidden" | "available" | "downloading" | "ready" | "error"
+>("hidden");
 const updateVersion = ref("");
 const updateProgress = ref<number | null>(null);
 const updateErrorMessage = ref("");
+/** Staged update waiting for app-only restart (not an OS reboot). */
+let updateReadyPendingRestart = false;
 const wakeArmed = ref(false);
 const wakeError = ref("");
 
@@ -425,11 +438,16 @@ function archiveCurrentTurnIfReady() {
     userText: feedbackTranscript.value || draftText.value,
     feedback: feedback.value,
     model: feedbackModel.value,
+    mode: voiceMode.value,
+    createdAt: Date.now(),
   });
   if (!archived) {
     return false;
   }
   conversationHistory.value = [...conversationHistory.value, archived];
+  void saveConversationTurn(archived).catch(() => {
+    // Local persistence failure must not block the live turn.
+  });
   return true;
 }
 
@@ -817,6 +835,7 @@ async function installAvailableUpdate() {
   updateStatus.value = "downloading";
   updateProgress.value = null;
   updateErrorMessage.value = "";
+  updateReadyPendingRestart = false;
   let downloadedBytes = 0;
   let contentLength: number | undefined;
   const onProgress = (event: DownloadEvent) => {
@@ -834,14 +853,37 @@ async function installAvailableUpdate() {
     }
   };
   try {
-    await installDesktopUpdate(availableUpdate, onProgress);
+    await downloadDesktopUpdate(availableUpdate, onProgress);
+    updateProgress.value = 100;
+    updateReadyPendingRestart = true;
+    updateStatus.value = "ready";
+    availableUpdate = null;
   } catch {
     updateErrorMessage.value = t("errors.updateInstallFailed");
     updateStatus.value = "error";
   }
 }
 
+async function restartDesktopForUpdate() {
+  try {
+    await relaunchDesktopApp();
+  } catch {
+    updateErrorMessage.value = t("errors.updateInstallFailed");
+    updateStatus.value = "error";
+  }
+}
+
+function deferDesktopUpdateRestart() {
+  updateReadyPendingRestart = false;
+  updateStatus.value = "hidden";
+  updateProgress.value = null;
+}
+
 async function dismissAvailableUpdate() {
+  if (updateStatus.value === "ready") {
+    deferDesktopUpdateRestart();
+    return;
+  }
   if (availableUpdate) {
     dismissedUpdateVersion = availableUpdate.version;
     try {
@@ -857,6 +899,11 @@ async function dismissAvailableUpdate() {
 }
 
 function retryUpdate() {
+  if (updateReadyPendingRestart) {
+    updateErrorMessage.value = "";
+    updateStatus.value = "ready";
+    return;
+  }
   if (availableUpdate) {
     updateErrorMessage.value = "";
     updateStatus.value = "available";
@@ -998,6 +1045,22 @@ onMounted(async () => {
   window.addEventListener("keydown", onKeydown);
   void applyWindowTitle();
   void refreshApiStatus();
+  try {
+    const storedTurns = await loadConversationTurns();
+    if (storedTurns.length > 0) {
+      conversationHistory.value = storedTurns;
+      const maxId = storedTurns.reduce((max, turn) => {
+        const match = /^turn-(\d+)$/.exec(turn.id);
+        if (!match) {
+          return max;
+        }
+        return Math.max(max, Number(match[1]) || 0);
+      }, 0);
+      nextEntryId = Math.max(nextEntryId, maxId);
+    }
+  } catch {
+    // History is best-effort; live capture continues without it.
+  }
   if (nativeApp) {
     void checkForAppUpdate();
     updateCheckTimer = window.setInterval(() => {
@@ -1189,10 +1252,21 @@ function clearTranscript() {
     return;
   }
   stopSpeaking();
-  conversationHistory.value = [];
   followUpListening.value = false;
   clearCurrentTurnFields();
   armWakeIfReady();
+}
+
+async function clearPersistedHistory() {
+  if (inputLocked.value) {
+    return;
+  }
+  conversationHistory.value = [];
+  try {
+    await clearConversationTurns();
+  } catch {
+    // Keep UI cleared even if durable delete fails.
+  }
 }
 
 async function requestFeedback(opts: { auto?: boolean } = {}) {
@@ -1314,6 +1388,8 @@ function stopSpeaking() {
         @check="retryUpdate"
         @dismiss="dismissAvailableUpdate"
         @install="installAvailableUpdate"
+        @restart-now="restartDesktopForUpdate"
+        @restart-later="deferDesktopUpdateRestart"
       />
 
       <!--
@@ -1345,6 +1421,7 @@ function stopSpeaking() {
           :follow-up-listening="followUpListening"
           @update:draft-text="draftText = $event"
           @clear-transcript="clearTranscript"
+          @clear-history="clearPersistedHistory"
           @speak="speakFeedback"
           @stop-speaking="stopSpeaking"
         >

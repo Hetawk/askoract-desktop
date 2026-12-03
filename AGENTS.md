@@ -46,8 +46,13 @@ claim an unrun build, visual review, or accessibility check as passed.
   accessible Talk fallback. Local utterance transcription uses Whisper.cpp in
   Tauri; audio must not be uploaded or saved. Web Speech may listen for the
   wake phrase while idle where the runtime supports it.
-- Camera opens by default on load (circular preview); Stop camera remains.
-  Frames stay in local memory unless a future gated vision upload is enabled.
+- Camera opens by default on load in the native Tauri window (and intentional
+  `--web` mode); shared Vite/browser preview tabs of `:1420` must not auto-grab
+  the camera. Stop camera remains. Frames stay in local memory unless a future
+  gated vision upload is enabled.
+- Completed turns (transcript text + recommend-only responses) persist locally
+  via SQLite in Tauri (or localStorage for `--web`); never upload unless the
+  user requests feedback through the existing loopback path.
 - After a completed turn, validated transcript text may auto-request local
   Qwen feedback (fail closed on empty/noise). Keep Qwen credentials in the
   Python backend environment, never in the frontend. Lock input while

@@ -17,6 +17,16 @@ import {
   startCameraStream,
   stopMediaStream,
 } from "../services/camera";
+import {
+  createCameraOwnerCoordinator,
+  type CameraOwnerCoordinator,
+} from "../services/cameraOwner";
+import {
+  readEnvCaptureSurface,
+  resolveCaptureSurface,
+  shouldAutoStartCamera,
+  type CaptureSurface,
+} from "../services/captureSurface";
 import { openPrivacySettings } from "../services/voice";
 import type {
   CameraQualityCue,
@@ -57,6 +67,13 @@ const emit = defineEmits<{
 
 const { t } = useI18n();
 const nativeApp = isTauri();
+const captureSurface: CaptureSurface = resolveCaptureSurface({
+  isTauri: nativeApp,
+  envSurface: readEnvCaptureSurface(),
+});
+const autoStartEnabled = computed(
+  () => props.autoStart && shouldAutoStartCamera(captureSurface),
+);
 const state = ref<CameraSessionState>("off");
 const errorCode = ref<CameraErrorCode | null>(null);
 const rawErrorName = ref("");
@@ -64,11 +81,13 @@ const rawErrorMessage = ref("");
 const activeDeviceLabel = ref("");
 const captureFailed = ref(false);
 const streamEnded = ref(false);
+const peerHoldingCamera = ref(false);
 const videoRef = ref<HTMLVideoElement | null>(null);
 const lastStill = ref<CameraStillFrame | null>(null);
 const streamRef = ref<MediaStream | null>(null);
 let snapshotTimer: ReturnType<typeof setInterval> | undefined;
 let mounted = true;
+let cameraOwner: CameraOwnerCoordinator | null = null;
 
 const statusLabel = computed(() => cameraStateLabel(t, state.value));
 const errorMessage = computed(() => {
@@ -84,6 +103,21 @@ const errorMessage = computed(() => {
   return props.variant === "circle"
     ? cameraShortErrorMessage(t, errorCode.value)
     : cameraErrorMessage(t, errorCode.value);
+});
+const inUseTip = computed(() => {
+  if (errorCode.value !== "inUse") {
+    return "";
+  }
+  if (peerHoldingCamera.value || captureSurface !== "tauri") {
+    return t("camera.tips.closeBrowserPreview");
+  }
+  return t("camera.tips.closeBrowserPreview");
+});
+const sharedSurfaceTip = computed(() => {
+  if (captureSurface !== "browser-shared" || state.value === "live") {
+    return "";
+  }
+  return t("camera.tips.useNativeWindow");
 });
 const qualityLabelText = computed(() =>
   lastStill.value ? cameraQualityLabel(t, lastStill.value.quality.level) : "",
@@ -162,8 +196,26 @@ watch(
 );
 
 onMounted(() => {
+  cameraOwner = createCameraOwnerCoordinator({
+    surface: captureSurface,
+    onYieldRequest: () => {
+      if (!mounted) {
+        return;
+      }
+      clearSnapshotTimer();
+      teardownStream();
+      cameraOwner?.release();
+      if (state.value === "live" || state.value === "requesting") {
+        state.value = "off";
+        errorCode.value = null;
+      }
+    },
+    onPeerHoldingChange: (holding) => {
+      peerHoldingCamera.value = holding;
+    },
+  });
   emitDiagnostics();
-  if (props.autoStart) {
+  if (autoStartEnabled.value) {
     void startCamera({ allowAutoStart: true });
   }
 });
@@ -172,6 +224,9 @@ onUnmounted(() => {
   mounted = false;
   clearSnapshotTimer();
   teardownStream();
+  cameraOwner?.release();
+  cameraOwner?.dispose();
+  cameraOwner = null;
 });
 
 function clearSnapshotTimer() {
@@ -264,6 +319,7 @@ async function startCamera(opts: { allowAutoStart?: boolean } = {}) {
   state.value = "requesting";
   teardownStream();
   clearSnapshotTimer();
+  cameraOwner?.requestYieldFromPeers();
 
   const result = await startCameraStream();
   if (!mounted) {
@@ -277,6 +333,7 @@ async function startCamera(opts: { allowAutoStart?: boolean } = {}) {
     rawErrorName.value = result.rawErrorName ?? "";
     rawErrorMessage.value = result.rawErrorMessage ?? "";
     state.value = result.state;
+    cameraOwner?.release();
     emit("qualityCue", null);
     return;
   }
@@ -286,6 +343,8 @@ async function startCamera(opts: { allowAutoStart?: boolean } = {}) {
   }
   attachStream(result.stream);
   state.value = "live";
+  cameraOwner?.claim();
+  cameraOwner?.announce(true);
   window.setTimeout(() => {
     if (state.value === "live" && mounted) {
       takeSnapshot();
@@ -300,6 +359,8 @@ function stopCamera() {
   }
   clearSnapshotTimer();
   teardownStream();
+  cameraOwner?.release();
+  cameraOwner?.announce(false);
   state.value = "off";
   errorCode.value = null;
   rawErrorName.value = "";
@@ -432,6 +493,22 @@ defineExpose({
         data-testid="camera-error-message"
       >
         {{ errorMessage }}
+      </p>
+      <p
+        v-if="showErrorBanner && inUseTip"
+        class="mb-0 max-w-full text-center text-slate-600"
+        :class="variant === 'circle' ? 'max-w-[26rem] text-[0.62rem] leading-4' : 'max-w-sm text-xs'"
+        data-testid="camera-in-use-tip"
+      >
+        {{ inUseTip }}
+      </p>
+      <p
+        v-else-if="sharedSurfaceTip"
+        class="mb-0 max-w-full text-center text-slate-600"
+        :class="variant === 'circle' ? 'max-w-[26rem] text-[0.62rem] leading-4' : 'max-w-sm text-xs'"
+        data-testid="camera-shared-surface-tip"
+      >
+        {{ sharedSurfaceTip }}
       </p>
 
       <div class="flex flex-wrap justify-center gap-1.5">

@@ -24,7 +24,11 @@ test device; no real camera footage or patient data is included.
 In-app UI is bilingual via `vue-i18n` (`en` + `zh-CN`). Use the **EN / 中文**
 control in the header to switch at runtime (dev and packaged installs). The
 choice is stored in `localStorage` under `askoract.desktop.locale` and also
-updates `document.title` / the Tauri window title when available.
+updates `document.title` / the Tauri window title when available. Completed
+conversation turns (transcript text + recommend-only responses, timestamps, and
+mode — not raw audio/video) are stored locally: SQLite in the Tauri app data
+directory, or `localStorage` under `askoract.desktop.conversationTurns` for
+intentional `--web` mode.
 
 **Wake phrase:** the spoken default is English **`Hey Acuract`** (agent name;
 pronunciation Ah-KYUR-akt / uh-cure-act). Product UI brand stays **AskOrAct**.
@@ -104,6 +108,12 @@ process exits, it stops only a backend it started. The Tauri dev cache under
 `src-tauri/target/dev` is preserved across runs so launches stay fast (run
 `./commands clean` to remove it). Do not start a second Vite server on port
 1420 at the same time.
+
+**Camera ownership:** Prefer the native Tauri window from plain `./commands`.
+Browser/Cursor previews of <http://127.0.0.1:1420> must not hold the camera
+while the desktop app needs it — shared Vite tabs do not auto-start the camera
+unless you intentionally run `./commands --web` / `--vite`. If the native window
+shows “camera in use”, close the preview tab (and other apps), then Retry.
 
 ### Frontend checks and Playwright
 

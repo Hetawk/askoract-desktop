@@ -310,6 +310,30 @@ export function buildTauriReuseViteConfig() {
   };
 }
 
+/**
+ * Inject Vite surface so browser tabs know whether capture is intentional --web
+ * or a shared Tauri-dev URL that must not auto-lock the camera.
+ *
+ * @param {"tauri" | "vite"} frontend
+ */
+export function buildCaptureSurfaceEnv(frontend) {
+  return {
+    VITE_ASKORACT_SURFACE: frontend === "vite" ? "web" : "tauri-dev",
+  };
+}
+
+export function printCameraOwnershipTip(frontend) {
+  if (frontend === "tauri") {
+    console.log(
+      `Camera: use the native AskOrAct window. Avoid opening ${VITE_URL} in Cursor/browser while the desktop app needs the camera — a preview tab can lock the device.`,
+    );
+    return;
+  }
+  console.log(
+    `Camera: browser --web mode may use the camera on ${VITE_URL}. Close that tab before starting the native window if the camera stays busy.`,
+  );
+}
+
 function writeTempTauriReuseConfig() {
   const filePath = path.join(
     os.tmpdir(),
@@ -386,14 +410,17 @@ async function runDev(args) {
   }
 
   const cargoTargetDev = path.join(root, "src-tauri", "target", "dev");
+  const captureSurfaceEnv = buildCaptureSurfaceEnv(decision.frontend);
   const tauriEnv = {
     ...doctor.envOverrides,
+    ...captureSurfaceEnv,
     CARGO_TARGET_DIR: cargoTargetDev,
   };
 
   let exitCode = 1;
   try {
     const portState = await inspectVitePort();
+    printCameraOwnershipTip(decision.frontend);
 
     if (decision.frontend === "tauri") {
       if (portState === "occupied") {
@@ -419,6 +446,9 @@ async function runDev(args) {
       if (portState === "askoract") {
         console.log(
           `Reusing running Vite dev server at ${VITE_URL}; launching native Tauri window...`,
+        );
+        console.log(
+          "If that Vite server was opened in a browser/Cursor preview with the camera on, close the preview tab so the native window can claim the camera.",
         );
         tauriArgs.push("--config", writeTempTauriReuseConfig());
       } else {
@@ -469,7 +499,10 @@ async function runDev(args) {
             "Tauri prerequisites are ready. For the native Tauri window, run: ./commands (or ./commands --tauri)",
           );
         }
-        exitCode = await run("npm", ["run", "dev"], { shell: isWin });
+        exitCode = await run("npm", ["run", "dev"], {
+          env: captureSurfaceEnv,
+          shell: isWin,
+        });
       }
     }
   } finally {

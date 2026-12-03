@@ -20,12 +20,16 @@ describe("conversationTurns", () => {
         userText: " What is happening now? ",
         feedback: " Escalate to bedside. ",
         model: "qwen",
+        mode: "wake",
+        createdAt: 1_700_000_000_000,
       }),
     ).toEqual({
       id: "t1",
       userText: "What is happening now?",
       feedback: "Escalate to bedside.",
       model: "qwen",
+      mode: "wake",
+      createdAt: 1_700_000_000_000,
     });
     expect(
       buildArchivedTurn({

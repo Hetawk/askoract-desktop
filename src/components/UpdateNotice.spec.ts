@@ -5,20 +5,21 @@ import { mountWithI18n } from "../i18n/testUtils";
 import UpdateNotice from "./UpdateNotice.vue";
 
 describe("desktop update notice", () => {
-  it("offers a user-controlled update install and defer action", async () => {
+  it("offers download now and later when an update is available", async () => {
     const wrapper = mountWithI18n(UpdateNotice, {
       props: {
         status: "available",
-        version: "0.1.1",
+        version: "0.1.5",
         progress: null,
         errorMessage: "",
       },
     });
 
-    expect(wrapper.text()).toContain("AskOrAct Desktop 0.1.1 is available");
-    await wrapper.get("button").trigger("click");
+    expect(wrapper.text()).toContain("Update available");
+    expect(wrapper.text()).toContain("AskOrAct Desktop 0.1.5");
+    await wrapper.get('[data-testid="update-download"]').trigger("click");
     expect(wrapper.emitted("install")).toHaveLength(1);
-    await wrapper.findAll("button")[1]!.trigger("click");
+    await wrapper.get('[data-testid="update-later"]').trigger("click");
     expect(wrapper.emitted("dismiss")).toHaveLength(1);
   });
 
@@ -33,7 +34,7 @@ describe("desktop update notice", () => {
     });
 
     expect(wrapper.get('[role="alert"]').text()).toContain("Check your internet connection.");
-    await wrapper.get("button").trigger("click");
+    await wrapper.get('[data-testid="update-retry"]').trigger("click");
     expect(wrapper.emitted("check")).toHaveLength(1);
   });
 
@@ -41,16 +42,38 @@ describe("desktop update notice", () => {
     const wrapper = mountWithI18n(UpdateNotice, {
       props: {
         status: "downloading",
-        version: "0.1.1",
+        version: "0.1.5",
         progress: 37,
         errorMessage: "",
       },
     });
 
-    expect(wrapper.text()).toContain("Downloading update · 37%");
+    expect(wrapper.get('[data-testid="update-progress-label"]').text()).toContain(
+      "Downloading update · 37%",
+    );
     expect(
-      (wrapper.get('[aria-label="Update download progress"]').element as HTMLProgressElement).value,
+      (wrapper.get('[data-testid="update-progress"]').element as HTMLProgressElement).value,
     ).toBe(37);
-    expect((wrapper.get("button").element as HTMLButtonElement).disabled).toBe(true);
+    expect(
+      (wrapper.get('[data-testid="update-installing"]').element as HTMLButtonElement).disabled,
+    ).toBe(true);
+  });
+
+  it("prompts to restart the app now or later when the update is ready", async () => {
+    const wrapper = mountWithI18n(UpdateNotice, {
+      props: {
+        status: "ready",
+        version: "0.1.5",
+        progress: 100,
+        errorMessage: "",
+      },
+    });
+
+    expect(wrapper.text()).toContain("ready");
+    expect(wrapper.text()).toMatch(/restart AskOrAct Desktop|app only/i);
+    await wrapper.get('[data-testid="update-restart-now"]').trigger("click");
+    expect(wrapper.emitted("restartNow")).toHaveLength(1);
+    await wrapper.get('[data-testid="update-restart-later"]').trigger("click");
+    expect(wrapper.emitted("restartLater")).toHaveLength(1);
   });
 });

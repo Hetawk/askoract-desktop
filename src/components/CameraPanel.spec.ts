@@ -2,6 +2,17 @@
 
 import { flushPromises } from "@vue/test-utils";
 import { afterEach, describe, expect, it, vi } from "vitest";
+
+vi.mock("../services/captureSurface", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../services/captureSurface")>();
+  return {
+    ...actual,
+    readEnvCaptureSurface: () => "web",
+    resolveCaptureSurface: () => "web" as const,
+    shouldAutoStartCamera: () => true,
+  };
+});
+
 import CameraPanel from "./CameraPanel.vue";
 import { mountWithI18n } from "../i18n/testUtils";
 
@@ -49,6 +60,9 @@ describe("CameraPanel circle error visibility and recovery", () => {
     const banner = wrapper.get('[data-testid="camera-error-message"]');
     expect(banner.classes()).not.toContain("sr-only");
     expect(banner.text()).toMatch(/in use/i);
+    expect(wrapper.get('[data-testid="camera-in-use-tip"]').text()).toMatch(
+      /127\.0\.0\.1:1420|browser|Cursor/i,
+    );
     expect(wrapper.get('[data-testid="start-camera"]').text()).toBe("Retry camera");
 
     await wrapper.get('[data-testid="start-camera"]').trigger("click");

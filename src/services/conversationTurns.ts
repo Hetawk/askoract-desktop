@@ -11,6 +11,10 @@ export type ConversationTurn = {
   userText: string;
   feedback: string;
   model: string;
+  /** Voice entry mode for the turn (`wake` / `direct`). */
+  mode: string;
+  /** Unix epoch ms when the turn was archived locally. */
+  createdAt: number;
 };
 
 /** UI-facing follow-up window; Rust idle timeout should be in the same range. */
@@ -26,6 +30,8 @@ export function buildArchivedTurn(input: {
   userText: string;
   feedback: string;
   model: string;
+  mode?: string;
+  createdAt?: number;
 }): ConversationTurn | null {
   const userText = input.userText.trim();
   const feedback = input.feedback.trim();
@@ -37,6 +43,8 @@ export function buildArchivedTurn(input: {
     userText,
     feedback,
     model: input.model.trim(),
+    mode: (input.mode ?? "wake").trim() || "wake",
+    createdAt: input.createdAt ?? Date.now(),
   };
 }
 

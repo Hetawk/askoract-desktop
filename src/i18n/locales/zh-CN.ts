@@ -139,6 +139,8 @@ export const zhCN: MessageSchema = {
     stopSpeaking: "停止朗读",
     staleResponse: "此回复基于更早一轮。如需更新请重试。",
     historyAria: "此前轮次",
+    historyLocalNote: "仅保存在本机",
+    clearHistory: "清除历史",
     draftTitle: "转写草稿",
     lockedBusy: "忙碌中已锁定",
     draftLabel: "可编辑转写草稿",
@@ -200,6 +202,12 @@ export const zhCN: MessageSchema = {
       security: "当前环境已阻止摄像头访问。",
       unavailable: "当前环境不支持摄像头预览。",
       generic: "摄像头出错 — 请检查设备后重试。",
+    },
+    tips: {
+      closeBrowserPreview:
+        "请关闭 Cursor/浏览器中打开的 http://127.0.0.1:1420 预览（以及其他占用摄像头的应用），然后点「重试摄像头」。优先使用 AskOrAct 原生窗口。",
+      useNativeWindow:
+        "此浏览器标签页不会自动开启摄像头，以便桌面应用使用。请打开 AskOrAct 原生窗口；若确实要用浏览器采集，请运行 ./commands --web。",
     },
     quality: {
       ok: "画面可用",
@@ -317,16 +325,23 @@ export const zhCN: MessageSchema = {
   },
   update: {
     aria: "桌面更新",
-    available: "AskOrAct 桌面版 {version} 可用",
-    installing: "正在安装 AskOrAct 桌面版 {version}",
+    available: "有可用更新 · AskOrAct 桌面版 {version}",
+    installing: "正在下载 AskOrAct 桌面版 {version}",
+    ready: "更新已就绪 · AskOrAct 桌面版 {version}",
     failed: "无法检查或安装桌面更新",
-    installHint: "立即安装并重启应用，或选择稍后。",
+    installHint:
+      "可在后台下载。您可继续使用；稍后只需重启本应用，无需重启电脑。",
+    readyHint:
+      "请重启 AskOrAct 桌面版以完成更新。选择「稍后重启」将在下次退出并重新打开应用时生效。",
     downloading: "正在下载更新…",
     downloadingPct: "正在下载更新 · {progress}%",
     progressAria: "更新下载进度",
-    installRestart: "安装并重启",
-    installingBtn: "安装中…",
+    downloadUpdate: "下载更新",
+    installRestart: "下载更新",
+    installingBtn: "下载中…",
+    restartNow: "立即重启",
+    restartLater: "稍后重启",
     tryAgain: "重试",
-    later: "稍后",
+    later: "暂不",
   },
 };

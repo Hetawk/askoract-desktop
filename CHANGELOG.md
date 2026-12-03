@@ -7,21 +7,26 @@ language.
 
 ## Unreleased
 
+## 0.1.5
+
 - **Default wake phrase is "Hey Acuract".** Agent name Acuract (Ah-KYUR-akt);
   product UI brand stays AskOrAct. Whisper is primed with a short glossary
   prompt, and the matcher accepts pronunciation splits such as "hey a cure act"
   / "hey accurate". Saying "Hey Acuract, what should we ask next?" in one breath
   keeps the question. Override with `VITE_WAKE_PHRASE`.
-- **You can always see what the mic hears.** Your words appear in the Live
-  transcript while you speak. While waiting for the wake phrase, anything heard
-  that did not match shows a short, fading "Heard …" hint, and an empty turn
-  says "No speech heard".
-- **Choose how a turn starts.** A Wake phrase / Direct talk switch in the Voice
-  card: Direct talk is push-to-talk (Talk starts listening immediately, Stop
-  ends it) and keeps the idle microphone off. English and Chinese.
-- **Quiet rooms stay quiet.** Idle noise no longer makes the speech model
-  repeatedly "hear" phantom phrases such as "Thank you.", which also stops the
-  terminal flood. Set `ASKORACT_WHISPER_VERBOSE=1` for full engine logs.
+- **Multi-turn follow-up.** After a reply, you can speak the next turn without
+  repeating the wake phrase for a short window.
+- **Camera stays with the desktop app.** Shared Vite/browser or Cursor previews
+  of `http://127.0.0.1:1420` no longer auto-grab the camera when you launch with
+  `./commands`. If the camera is busy, the UI tells you to close the preview and
+  Retry. Intentional `./commands --web` still uses the browser camera.
+- **Local conversation history.** Completed turns (what you said, the
+  recommend-only response, time, and mode) are saved on this device — SQLite in
+  the Tauri app, or localStorage for `--web`. Audio and camera frames are not
+  stored. History survives restart; Clear history removes it locally only.
+- **Clearer in-app updates.** When a new version is available you see Update
+  available, a download progress bar, then Restart now or Restart later — only
+  AskOrAct Desktop restarts, not your computer. English and Chinese.
 
 ## 0.1.4
 
