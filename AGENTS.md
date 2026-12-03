@@ -57,8 +57,10 @@ claim an unrun build, visual review, or accessibility check as passed.
   Qwen feedback (fail closed on empty/noise). Keep Qwen credentials in the
   Python backend environment, never in the frontend. Lock input while
   listening, thinking, or speaking.
-- System-voice playback is optional, user-triggered, and must never start
-  automatically. Do not send robot commands or infer physical movement.
+- New recommend-only replies auto-speak by default (Web Speech Synthesis) with
+  an in-app Auto-speak on/off toggle; Replay remains for manual playback.
+  Pause/cancel TTS on barge-in when the user starts a mic turn. Do not send
+  robot commands or infer physical movement.
 - Show workflow progress and feedback with safe status/error details; never
   expose PHI in logs, screenshots, or notifications.
 - Keep capture, retention, and stop behavior visible and tested. Prefer clean

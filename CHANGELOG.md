@@ -7,6 +7,13 @@ language.
 
 ## Unreleased
 
+## 0.1.6
+
+- **Auto-speak replies.** When a recommend-only response arrives, AskOrAct
+  reads it aloud with the system voice (Web Speech Synthesis). Use
+  **Auto-speak on/off** next to the reply to mute; **Replay** speaks it again.
+  Talking over the reply (barge-in) stops playback so you can continue the turn.
+
 ## 0.1.5
 
 - **Default wake phrase is "Hey Acuract".** Agent name Acuract (Ah-KYUR-akt);

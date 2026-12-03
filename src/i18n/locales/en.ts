@@ -135,7 +135,14 @@ export const en = {
     assistantAria: "Assistant response",
     assistantFallback: "assistant",
     speak: "Speak response",
+    replay: "Replay",
     stopSpeaking: "Stop speaking",
+    speaking: "Speaking…",
+    autoSpeak: "Auto-speak",
+    autoSpeakOn: "Auto-speak on",
+    autoSpeakOff: "Auto-speak off",
+    autoSpeakHint:
+      "When on, new recommend-only replies are spoken aloud. Turn off to keep replies silent until you press Replay.",
     staleResponse:
       "This response is based on an earlier turn. Retry if you want an updated reply.",
     historyAria: "Earlier turns",

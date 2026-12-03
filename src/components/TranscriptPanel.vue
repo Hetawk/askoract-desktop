@@ -20,6 +20,7 @@ const props = withDefaults(
     feedbackLoading?: boolean;
     feedbackMatchesTranscript?: boolean;
     assistantSpeaking?: boolean;
+    autoSpeakEnabled?: boolean;
     inputLocked?: boolean;
     wakePhrase?: string;
     /** Interim text for the chunk currently being spoken (not yet final). */
@@ -38,6 +39,7 @@ const props = withDefaults(
     feedbackLoading: false,
     feedbackMatchesTranscript: true,
     assistantSpeaking: false,
+    autoSpeakEnabled: true,
     inputLocked: false,
     wakePhrase: "Hey Acuract",
     partialText: "",
@@ -77,6 +79,7 @@ watch(
 
 const emit = defineEmits<{
   "update:draftText": [value: string];
+  "update:autoSpeakEnabled": [value: boolean];
   clearTranscript: [];
   clearHistory: [];
   speak: [text: string];
@@ -294,15 +297,50 @@ const statusTone = computed(() => {
         <div class="mb-1.5 flex flex-wrap items-center justify-between gap-2">
           <p class="m-0 text-xs font-bold text-cyan-950">
             AskOrAct · {{ feedbackModel || t("transcript.assistantFallback") }}
+            <span
+              v-if="assistantSpeaking"
+              class="ml-1 font-semibold text-cyan-800"
+              data-testid="speaking-status"
+            >{{ t("transcript.speaking") }}</span>
           </p>
-          <button
+          <div
             v-if="speechAvailable"
-            class="min-h-8 rounded-md border border-cyan-800 px-3 py-1 text-xs font-bold text-cyan-950 hover:bg-cyan-100 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-cyan-800"
-            type="button"
-            @click="assistantSpeaking ? emit('stopSpeaking') : emit('speak', feedback)"
+            class="flex flex-wrap items-center gap-1.5"
           >
-            {{ assistantSpeaking ? t("transcript.stopSpeaking") : t("transcript.speak") }}
-          </button>
+            <button
+              class="min-h-8 rounded-md border px-2.5 py-1 text-xs font-bold focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-cyan-800"
+              :class="
+                autoSpeakEnabled
+                  ? 'border-cyan-700 bg-cyan-100 text-cyan-950'
+                  : 'border-slate-300 bg-white text-slate-700 hover:bg-slate-50'
+              "
+              type="button"
+              data-testid="auto-speak-toggle"
+              :aria-pressed="autoSpeakEnabled"
+              :title="t('transcript.autoSpeakHint')"
+              @click="emit('update:autoSpeakEnabled', !autoSpeakEnabled)"
+            >
+              {{
+                autoSpeakEnabled
+                  ? t("transcript.autoSpeakOn")
+                  : t("transcript.autoSpeakOff")
+              }}
+            </button>
+            <button
+              class="min-h-8 rounded-md border border-cyan-800 px-3 py-1 text-xs font-bold text-cyan-950 hover:bg-cyan-100 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-cyan-800"
+              type="button"
+              data-testid="speak-feedback"
+              @click="assistantSpeaking ? emit('stopSpeaking') : emit('speak', feedback)"
+            >
+              {{
+                assistantSpeaking
+                  ? t("transcript.stopSpeaking")
+                  : autoSpeakEnabled
+                    ? t("transcript.replay")
+                    : t("transcript.speak")
+              }}
+            </button>
+          </div>
         </div>
         <p class="m-0 whitespace-pre-wrap break-words text-base leading-7 text-slate-800 sm:text-lg">
           {{ feedback }}

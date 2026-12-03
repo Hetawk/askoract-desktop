@@ -29,6 +29,11 @@ import {
   subscribeToVoiceUpdates,
 } from "./services/voice";
 import {
+  isSpeechSynthesisAvailable,
+  persistAutoSpeak,
+  readStoredAutoSpeak,
+} from "./services/autoSpeak";
+import {
   clearConversationTurns,
   loadConversationTurns,
   saveConversationTurn,
@@ -109,6 +114,7 @@ const feedbackLoading = ref(false);
 const feedbackError = ref("");
 const apiStatus = ref<"checking" | "connected" | "disconnected">("checking");
 const assistantSpeaking = ref(false);
+const autoSpeakEnabled = ref(readStoredAutoSpeak());
 const activePanel = ref<"feedback" | "review" | "workflow">("feedback");
 const modelDownloadProgress = ref<number | null>(null);
 const modelInstalled = ref(false);
@@ -493,6 +499,10 @@ function mapVoiceErrorCode(errorCode?: string): string {
 function handleVoiceLevel(levelUpdate: VoiceLevelUpdate) {
   micLevel.value = levelUpdate.level;
   speechActive.value = levelUpdate.speechActive;
+  // Barge-in: stop TTS when the user starts talking over a spoken reply.
+  if (levelUpdate.speechActive && assistantSpeaking.value) {
+    stopSpeaking({ resumeWake: false });
+  }
   if (levelUpdate.deviceName) {
     wakeDeviceName.value = levelUpdate.deviceName;
   }
@@ -1315,12 +1325,13 @@ async function requestFeedback(opts: { auto?: boolean } = {}) {
   } finally {
     if (requestId === feedbackRequestId) {
       feedbackLoading.value = false;
+      const replyReady =
+        Boolean(feedback.value.trim()) && !feedbackError.value;
       const canFollowUp =
         Boolean(opts.auto) &&
         nativeApp &&
         voiceMode.value === "wake" &&
-        Boolean(feedback.value.trim()) &&
-        !feedbackError.value;
+        replyReady;
       if (canFollowUp) {
         // Keep the latest reply on screen; archive it when the next turn starts.
         // Free the capture slot so follow-up speech cannot re-submit this draft.
@@ -1331,43 +1342,79 @@ async function requestFeedback(opts: { auto?: boolean } = {}) {
         turnComplete.value = false;
         autoFeedbackPending = false;
         validationMessage.value = "";
-        void beginFollowUpListening();
+        await beginFollowUpListening();
       } else {
         armWakeIfReady();
+      }
+      // Auto-speak after follow-up is armed so startListening does not cancel TTS.
+      if (replyReady && autoSpeakEnabled.value) {
+        speakFeedback(feedback.value, { auto: true });
       }
     }
   }
 }
 
-function speakFeedback(text: string) {
-  if ("speechSynthesis" in window && typeof SpeechSynthesisUtterance !== "undefined") {
-    window.speechSynthesis.cancel();
-    const utterance = new SpeechSynthesisUtterance(text);
-    utterance.lang = locale.value === "zh-CN" ? "zh-CN" : "en-US";
-    utterance.onstart = () => {
-      assistantSpeaking.value = true;
-      disarmWake();
-    };
-    utterance.onend = () => {
-      assistantSpeaking.value = false;
-      armWakeIfReady();
-    };
-    utterance.onerror = () => {
-      assistantSpeaking.value = false;
-      feedbackError.value = t("errors.speakFailed");
-      armWakeIfReady();
-    };
-    window.speechSynthesis.speak(utterance);
-    return;
+function setAutoSpeakEnabled(enabled: boolean) {
+  autoSpeakEnabled.value = enabled;
+  persistAutoSpeak(enabled);
+  if (!enabled) {
+    stopSpeaking({ resumeWake: true });
   }
-  feedbackError.value = t("errors.speakUnavailable");
 }
 
-function stopSpeaking() {
+function speakFeedback(text: string, opts: { auto?: boolean } = {}) {
+  const trimmed = text.trim();
+  if (!trimmed) {
+    return;
+  }
+  if (!isSpeechSynthesisAvailable()) {
+    if (!opts.auto) {
+      feedbackError.value = t("errors.speakUnavailable");
+    }
+    return;
+  }
+  window.speechSynthesis.cancel();
+  const utterance = new SpeechSynthesisUtterance(trimmed);
+  utterance.lang = locale.value === "zh-CN" ? "zh-CN" : "en-US";
+  utterance.onstart = () => {
+    assistantSpeaking.value = true;
+    // Keep follow-up capture running so barge-in can interrupt speech.
+    if (!followUpListening.value) {
+      disarmWake();
+    }
+  };
+  utterance.onend = () => {
+    assistantSpeaking.value = false;
+    if (!followUpListening.value && state.value === "idle") {
+      armWakeIfReady();
+    }
+  };
+  utterance.onerror = () => {
+    assistantSpeaking.value = false;
+    if (!opts.auto) {
+      feedbackError.value = t("errors.speakFailed");
+    }
+    if (!followUpListening.value && state.value === "idle") {
+      armWakeIfReady();
+    }
+  };
+  window.speechSynthesis.speak(utterance);
+}
+
+function stopSpeaking(opts: { resumeWake?: boolean } = {}) {
   if (typeof window !== "undefined" && "speechSynthesis" in window) {
     window.speechSynthesis.cancel();
   }
+  const wasSpeaking = assistantSpeaking.value;
   assistantSpeaking.value = false;
+  if (
+    wasSpeaking &&
+    opts.resumeWake !== false &&
+    !followUpListening.value &&
+    state.value === "idle"
+  ) {
+    armWakeIfReady();
+  }
 }
 </script>
 
@@ -1414,6 +1461,7 @@ function stopSpeaking() {
           :feedback-loading="feedbackLoading"
           :feedback-matches-transcript="feedbackMatchesTranscript"
           :assistant-speaking="assistantSpeaking"
+          :auto-speak-enabled="autoSpeakEnabled"
           :input-locked="inputLocked"
           :wake-phrase="wakePhrase"
           :partial-text="partialText"
@@ -1424,6 +1472,7 @@ function stopSpeaking() {
           @clear-history="clearPersistedHistory"
           @speak="speakFeedback"
           @stop-speaking="stopSpeaking"
+          @update:auto-speak-enabled="setAutoSpeakEnabled"
         >
           <template #camera>
             <CameraPanel

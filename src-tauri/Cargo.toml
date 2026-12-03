@@ -1,6 +1,6 @@
 [package]
 name = "askoract-desktop"
-version = "0.1.5"
+version = "0.1.6"
 description = "AskOrAct desktop application shell"
 authors = ["AskOrAct maintainers"]
 edition = "2024"
