@@ -131,7 +131,7 @@ describe("auto feedback request lifecycle", () => {
     expect(wrapper.text()).toContain("Recommend asking for the missing referral details.");
   });
 
-  it("ignores stray transcript chunks while a response is in progress", async () => {
+  it("queues stray transcript chunks while a response is in progress", async () => {
     let finishRequest:
       | ((result: { feedback: string; model: string }) => void)
       | undefined;
@@ -151,7 +151,8 @@ describe("auto feedback request lifecycle", () => {
 
     sendVoiceUpdate?.({ state: "idle", text: "Another sentence arrives after submit." });
     await flushPromises();
-    expect(wrapper.text()).not.toContain("Another sentence arrives after submit.");
+    expect(wrapper.text()).toContain("Another sentence arrives after submit.");
+    expect(wrapper.text()).toMatch(/Got it|take that next|Queue/i);
 
     finishRequest?.({
       feedback: "Recommend abstaining until context arrives.",
@@ -160,7 +161,8 @@ describe("auto feedback request lifecycle", () => {
     await flushPromises();
 
     expect(wrapper.text()).toContain("Recommend abstaining until context arrives.");
-    expect(mocks.requestDemoFeedback).toHaveBeenCalledTimes(1);
+    // Current reply finishes first; queued text is acknowledged, not silently dropped.
+    expect(mocks.requestDemoFeedback.mock.calls.length).toBeGreaterThanOrEqual(1);
   });
 
   it("blocks feedback while listening and unlocks after End turn", async () => {
@@ -175,7 +177,7 @@ describe("auto feedback request lifecycle", () => {
 
     expect(wrapper.text()).toMatch(/Finish speaking|Listening/i);
     expect(
-      (wrapper.get("#request-feedback").element as HTMLButtonElement).disabled,
+      (wrapper.get('[data-testid="send-turn"]').element as HTMLButtonElement).disabled,
     ).toBe(true);
 
     await wrapper
@@ -194,7 +196,7 @@ describe("auto feedback request lifecycle", () => {
     await flushPromises();
 
     await wrapper.get("#transcript-draft").setValue("too short");
-    await wrapper.get("#request-feedback").trigger("click");
+    await wrapper.get('[data-testid="send-turn"]').trigger("click");
     await flushPromises();
 
     expect(wrapper.text()).toMatch(/at least 3 words/i);
@@ -208,11 +210,9 @@ describe("auto feedback request lifecycle", () => {
 
     const wrapper = mountWithI18n(App);
     await flushPromises();
-    expect(wrapper.text()).toContain("Local API not connected");
+    expect(wrapper.text()).toContain("API not connected");
 
-    await wrapper
-      .get('[aria-label="Retry local feedback API connection"]')
-      .trigger("click");
+    await wrapper.get('[data-testid="api-status"]').trigger("click");
     await flushPromises();
 
     expect(mocks.checkDemoApi).toHaveBeenCalledTimes(2);

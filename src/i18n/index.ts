@@ -88,8 +88,12 @@ export function agentStatusLabel(
   switch (status) {
     case "listening":
       return followUpListening ? t("agent.followUp") : t("agent.listening");
-    case "thinking":
-      return t("agent.thinking");
+    case "processing_speech":
+      return t("agent.processingSpeech");
+    case "figuring_out":
+      return t("agent.figuringOut");
+    case "researching":
+      return t("agent.researching");
     case "responding":
       return t("agent.responding");
     case "unavailable":

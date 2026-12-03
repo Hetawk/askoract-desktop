@@ -6,7 +6,7 @@ import type { VoiceMode, VoiceSessionState, WakeEngineKind } from "../types/voic
 import type { WhisperModelPhase } from "../services/whisperModel";
 
 export type HeardHint = {
-  kind: "wake_miss" | "no_speech";
+  kind: "wake_miss" | "no_speech" | "follow_up_idle" | "soft_reprompt" | "queued";
   text: string;
 };
 
@@ -80,7 +80,6 @@ const emit = defineEmits<{
   openSettings: [target: "camera" | "microphone"];
   refreshDiagnostics: [];
   retryCamera: [];
-  setMode: [mode: VoiceMode];
 }>();
 
 const { t } = useI18n();
@@ -170,40 +169,6 @@ function barStyle(index: number) {
   };
 }
 
-const modeLocked = computed(
-  () =>
-    props.inputLocked ||
-    props.state === "listening" ||
-    props.state === "requesting" ||
-    props.state === "transcribing",
-);
-
-const MODES: VoiceMode[] = ["wake", "direct"];
-
-function selectMode(mode: VoiceMode) {
-  if (!modeLocked.value && mode !== props.voiceMode) {
-    emit("setMode", mode);
-  }
-}
-
-function onModeKeydown(event: KeyboardEvent) {
-  const step =
-    event.key === "ArrowRight" || event.key === "ArrowDown"
-      ? 1
-      : event.key === "ArrowLeft" || event.key === "ArrowUp"
-        ? -1
-        : 0;
-  if (step === 0) {
-    return;
-  }
-  event.preventDefault();
-  const next = MODES[(MODES.indexOf(props.voiceMode) + step + MODES.length) % MODES.length];
-  selectMode(next);
-  const group = (event.currentTarget as HTMLElement | null)?.parentElement;
-  const target = group?.querySelector<HTMLElement>(`[data-mode="${next}"]`);
-  target?.focus();
-}
-
 const phraseLabel = computed(() => props.wakePhrase.trim() || "Hey Acuract");
 
 /** One clear line: is the app waiting for the wake phrase, or transcribing right now? */
@@ -226,10 +191,7 @@ const voiceStatusLine = computed<{ tone: "waiting" | "listening" | "processing";
     }
     return {
       tone: "waiting",
-      text:
-        props.voiceMode === "direct"
-          ? t("voice.stateDirectReady")
-          : t("voice.stateWaiting", { phrase: phraseLabel.value }),
+      text: t("voice.stateWaiting", { phrase: phraseLabel.value }),
     };
   },
 );
@@ -242,22 +204,20 @@ const heardHintText = computed(() => {
   if (hint.kind === "wake_miss") {
     return t("voice.heardHint", { text: hint.text, phrase: phraseLabel.value });
   }
-  return props.voiceMode === "direct"
-    ? t("voice.noSpeechDirect")
-    : t("voice.noSpeechWake", { phrase: phraseLabel.value });
+  if (hint.text.trim()) {
+    return hint.text;
+  }
+  return t("voice.noSpeechWake", { phrase: phraseLabel.value });
 });
 
 const talkLabel = computed(() => {
   if (props.state === "transcribing") {
     return t("voice.endingTurn");
   }
-  return props.voiceMode === "direct" ? t("voice.stop") : t("voice.endTurn");
+  return t("voice.endTurn");
 });
 
 const wakeHintText = computed(() => {
-  if (props.voiceMode === "direct" && props.agentStatus !== "unavailable") {
-    return t("voice.wakeDirectActive");
-  }
   if (props.nativeApp) {
     if (props.wakeState === "unavailable" || props.agentStatus === "unavailable") {
       return t("voice.wakeMicUnavailable");
@@ -322,7 +282,9 @@ const wakeEngineLabel = computed(() => {
         :class="
           agentStatus === 'listening'
             ? 'border-rose-200 bg-rose-50 text-rose-800'
-            : agentStatus === 'thinking'
+            : agentStatus === 'processing_speech' ||
+                agentStatus === 'figuring_out' ||
+                agentStatus === 'researching'
               ? 'border-cyan-200 bg-cyan-50 text-cyan-900'
               : agentStatus === 'responding'
                 ? 'border-emerald-200 bg-emerald-50 text-emerald-900'
@@ -344,37 +306,13 @@ const wakeEngineLabel = computed(() => {
       </span>
     </div>
 
-    <div
-      class="mb-1.5 grid grid-cols-2 gap-0.5 rounded-full border border-slate-200 bg-slate-100 p-0.5 short:mb-1"
-      role="radiogroup"
-      :aria-label="t('voice.modeAria')"
-      data-testid="voice-mode-toggle"
+    <p
+      class="mb-1.5 text-[0.72rem] font-medium leading-5 text-slate-600 short:mb-1"
+      data-testid="voice-wake-hint"
     >
-      <button
-        v-for="mode in MODES"
-        :key="mode"
-        type="button"
-        role="radio"
-        class="min-h-8 min-w-0 truncate rounded-full px-2 text-[0.72rem] font-bold transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-cyan-800 disabled:cursor-not-allowed disabled:opacity-60"
-        :class="
-          voiceMode === mode
-            ? 'bg-cyan-900 text-white shadow-sm'
-            : 'text-slate-600 hover:bg-white hover:text-slate-900'
-        "
-        :aria-checked="voiceMode === mode"
-        :tabindex="voiceMode === mode ? 0 : -1"
-        :disabled="modeLocked"
-        :data-mode="mode"
-        :data-testid="`voice-mode-${mode}`"
-        :title="
-          mode === 'wake' ? t('voice.modeWakeHint', { phrase: phraseLabel }) : t('voice.modeDirectHint')
-        "
-        @click="selectMode(mode)"
-        @keydown="onModeKeydown"
-      >
-        {{ mode === "wake" ? t("voice.modeWake") : t("voice.modeDirect") }}
-      </button>
-    </div>
+      {{ t("voice.modeWakeHint", { phrase: phraseLabel }) }}
+      {{ t("voice.talkFallbackHint") }}
+    </p>
 
     <div
       class="voice-wave mb-1.5 flex min-h-[1.75rem] items-center justify-center gap-0.5 overflow-hidden rounded-lg border border-slate-100 bg-slate-50 px-2 short:mb-1 short:min-h-[1.35rem] sm:mb-2 sm:min-h-[2.25rem]"
@@ -586,7 +524,7 @@ const wakeEngineLabel = computed(() => {
     </button>
     <button
       v-else
-      class="min-h-10 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm font-bold text-slate-800 transition-colors hover:bg-slate-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-cyan-800 disabled:cursor-not-allowed disabled:bg-slate-200 disabled:text-slate-500"
+      class="min-h-11 w-full touch-manipulation rounded-lg border border-slate-300 bg-white px-3 py-2.5 text-sm font-bold text-slate-800 transition-colors hover:bg-slate-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-cyan-800 disabled:cursor-not-allowed disabled:bg-slate-200 disabled:text-slate-500 sm:min-h-10 sm:py-2"
       type="button"
       :disabled="inputLocked"
       data-testid="talk"

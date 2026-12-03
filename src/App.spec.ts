@@ -53,7 +53,7 @@ describe("AskOrAct conversation workstation", () => {
     expect(wrapper.text()).toContain("Install model");
     expect(wrapper.text()).toContain("Download model");
     expect(wrapper.text()).toContain("Turn camera on");
-    expect(wrapper.text()).toContain("AskOrAct feedback");
+    expect(wrapper.text()).toContain("How to use");
     expect(wrapper.text()).toMatch(/recommend-only|does not diagnose/i);
     expect(wrapper.find('aside[aria-label="Conversation controls and tools"]').exists()).toBe(true);
     expect(wrapper.find("div.h-dvh.overflow-hidden").exists()).toBe(true);
@@ -67,13 +67,13 @@ describe("AskOrAct conversation workstation", () => {
     expect(wrapper.find("main h1").exists()).toBe(false);
     expect(wrapper.find('[data-testid="language-switcher"]').exists()).toBe(true);
 
-    await wrapper.get("#review-tab").trigger("click");
-    expect(wrapper.text()).toContain("Evidence & missing information");
-    expect(wrapper.text()).toContain("Recommendation");
-
-    await wrapper.get("#workflow-tab").trigger("click");
-    expect(wrapper.text()).toContain("Workflow activity");
-    expect(wrapper.text()).toContain("No robot connection is configured.");
+    expect(wrapper.find("#review-tab").exists()).toBe(false);
+    expect(wrapper.find("#workflow-tab").exists()).toBe(false);
+    expect(wrapper.find("#feedback-tab").exists()).toBe(false);
+    expect(wrapper.get('[data-testid="how-to-use"]').text()).toContain("How to use");
+    expect(wrapper.get('[data-testid="contact-button"]').text()).toBe("Contact");
+    await wrapper.get('[data-testid="how-to-use-toggle"]').trigger("click");
+    expect(wrapper.get('[data-testid="how-to-use-body"]').text()).toContain("Hey Acuract");
   });
 
   it("switches visible chrome between English and Chinese at runtime", async () => {
@@ -262,7 +262,7 @@ describe("AskOrAct conversation workstation", () => {
         errorMessage: "",
         modelProgress: 37,
         modelPhase: "downloading",
-        agentStatus: "thinking",
+        agentStatus: "figuring_out",
         agentStatusLabel: "Thinking…",
       },
     });

@@ -2,7 +2,7 @@
 
 import { describe, expect, it } from "vitest";
 import { agentStatusLabel, createAppI18n } from "../i18n";
-import { resolveAgentUiStatus } from "./agentStatus";
+import { FEEDBACK_RESEARCHING_AFTER_MS, resolveAgentUiStatus } from "./agentStatus";
 
 describe("resolveAgentUiStatus", () => {
   const base = {
@@ -18,11 +18,26 @@ describe("resolveAgentUiStatus", () => {
     expect(resolveAgentUiStatus({ ...base, voiceState: "listening" })).toBe("listening");
   });
 
-  it("coalesces processing and feedback into Thinking", () => {
-    expect(resolveAgentUiStatus({ ...base, voiceState: "transcribing" })).toBe("thinking");
+  it("names speech processing separately from feedback work", () => {
+    expect(resolveAgentUiStatus({ ...base, voiceState: "transcribing" })).toBe(
+      "processing_speech",
+    );
     expect(
-      resolveAgentUiStatus({ ...base, voiceState: "idle", feedbackLoading: true }),
-    ).toBe("thinking");
+      resolveAgentUiStatus({
+        ...base,
+        voiceState: "idle",
+        feedbackLoading: true,
+        feedbackElapsedMs: 500,
+      }),
+    ).toBe("figuring_out");
+    expect(
+      resolveAgentUiStatus({
+        ...base,
+        voiceState: "idle",
+        feedbackLoading: true,
+        feedbackElapsedMs: FEEDBACK_RESEARCHING_AFTER_MS,
+      }),
+    ).toBe("researching");
   });
 
   it("prefers Responding while the assistant is speaking", () => {
@@ -63,5 +78,21 @@ describe("agentStatusLabel", () => {
     expect(agentStatusLabel(en.global.t, "ready", "Hey Acuract", "direct")).toBe("Press Talk");
     expect(agentStatusLabel(zh.global.t, "ready", "Hey Acuract", "direct")).toBe("请点击「说话」");
     expect(agentStatusLabel(en.global.t, "listening", "Hey Acuract", "direct")).toBe("Listening…");
+  });
+
+  it("uses named busy phrases for processing, figuring out, and researching", () => {
+    const en = createAppI18n("en");
+    expect(agentStatusLabel(en.global.t, "processing_speech", "Hey Acuract")).toBe(
+      "Processing speech…",
+    );
+    expect(agentStatusLabel(en.global.t, "figuring_out", "Hey Acuract")).toBe(
+      "Figuring that out…",
+    );
+    expect(agentStatusLabel(en.global.t, "researching", "Hey Acuract")).toMatch(
+      /Still working|researching/i,
+    );
+    expect(agentStatusLabel(en.global.t, "responding", "Hey Acuract")).toBe(
+      "Speaking reply…",
+    );
   });
 });

@@ -27,13 +27,16 @@ const emit = defineEmits<{
 
 const { t } = useI18n();
 
-const canRetry = computed(
-  () =>
-    Boolean(props.transcript.trim()) &&
-    !props.loading &&
-    props.apiStatus === "connected" &&
-    !props.blockedReason,
-);
+const canRetry = computed(() => {
+  if (!props.transcript.trim() || props.apiStatus !== "connected") {
+    return false;
+  }
+  // While a reply is in flight, Send/Retry queues the next turn instead of no-op.
+  if (props.loading) {
+    return true;
+  }
+  return !props.blockedReason;
+});
 
 const statusCopy = computed(() => {
   if (props.loading || props.turnPhase === "awaiting_feedback") {
@@ -124,7 +127,11 @@ const statusCopy = computed(() => {
       :disabled="!canRetry"
       @click="emit('request')"
     >
-      {{ loading ? t("feedback.responding") : t("feedback.retry") }}
+      {{
+        loading
+          ? t("feedback.sendNext")
+          : t("feedback.retry")
+      }}
     </button>
 
     <p v-if="errorMessage" class="mb-0 mt-3 rounded-md bg-rose-50 px-3 py-2 text-xs text-rose-800" role="alert">

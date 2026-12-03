@@ -84,7 +84,12 @@ const emit = defineEmits<{
   clearHistory: [];
   speak: [text: string];
   stopSpeaking: [];
+  sendTurn: [];
 }>();
+
+const canSendDraft = computed(
+  () => Boolean(props.draftText.trim()) && !props.assistantSpeaking,
+);
 
 function formatTurnTime(createdAt?: number): string {
   if (!createdAt || !Number.isFinite(createdAt)) {
@@ -117,7 +122,9 @@ const statusTone = computed(() => {
   switch (props.agentStatus) {
     case "listening":
       return "border-rose-200 bg-rose-50 text-rose-800";
-    case "thinking":
+    case "processing_speech":
+    case "figuring_out":
+    case "researching":
       return "border-cyan-200 bg-cyan-50 text-cyan-900";
     case "responding":
       return "border-emerald-200 bg-emerald-50 text-emerald-900";
@@ -276,7 +283,7 @@ const statusTone = computed(() => {
         </span>
       </div>
       <p
-        v-else-if="agentStatus === 'thinking' && state === 'transcribing'"
+        v-else-if="agentStatus === 'processing_speech'"
         class="m-0 text-xs font-medium text-cyan-800"
       >
         {{ t("transcript.processingSpeech") }}
@@ -381,6 +388,16 @@ const statusTone = computed(() => {
         {{ validationMessage }}
       </p>
       <div class="mt-1.5 flex flex-wrap gap-2">
+        <button
+          class="min-h-9 rounded-lg bg-cyan-900 px-3 py-1.5 text-xs font-bold text-white hover:bg-cyan-950 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-cyan-800 disabled:cursor-not-allowed disabled:bg-slate-300 disabled:text-slate-600"
+          type="button"
+          data-testid="send-turn"
+          :aria-label="t('transcript.sendTurnAria')"
+          :disabled="!canSendDraft || (!reviewEnabled && !feedbackLoading)"
+          @click="emit('sendTurn')"
+        >
+          {{ feedbackLoading ? t("feedback.sendNext") : t("transcript.sendTurn") }}
+        </button>
         <button
           class="min-h-9 rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-bold text-slate-700 hover:bg-slate-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-cyan-800 disabled:cursor-not-allowed disabled:opacity-50"
           type="button"

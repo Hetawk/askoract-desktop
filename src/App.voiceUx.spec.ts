@@ -77,8 +77,6 @@ vi.mock("./services/wakePhrase", async () => {
 
 import App from "./App.vue";
 import { mountWithI18n } from "./i18n/testUtils";
-import { VOICE_MODE_STORAGE_KEY } from "./services/voiceMode";
-
 enableAutoUnmount(afterEach);
 
 describe("live voice feedback", () => {
@@ -191,7 +189,7 @@ describe("live voice feedback", () => {
     }
   });
 
-  it("localizes the Heard hint and the mode controls in Chinese", async () => {
+  it("localizes the Heard hint and wake status in Chinese", async () => {
     const wrapper = mountWithI18n(App);
     await flushPromises();
     await wrapper.get('[data-testid="locale-zh"]').trigger("click");
@@ -201,8 +199,8 @@ describe("live voice feedback", () => {
     expect(wrapper.get('[data-testid="heard-hint"]').text()).toBe(
       "听到「Hey a cure act.」— 请说「Hey Acuract」或点击「说话」",
     );
-    expect(wrapper.get('[data-testid="voice-mode-wake"]').text()).toBe("唤醒词");
-    expect(wrapper.get('[data-testid="voice-mode-direct"]').text()).toBe("直接说话");
+    expect(wrapper.find('[data-testid="voice-mode-toggle"]').exists()).toBe(false);
+    expect(wrapper.get('[data-testid="voice-wake-hint"]').text()).toContain("Hey Acuract");
     expect(wrapper.get('[data-testid="voice-state-line"]').text()).toContain("等待「Hey Acuract」");
   });
 
@@ -215,39 +213,22 @@ describe("live voice feedback", () => {
     sendUpdate({ state: "idle", turnEnded: true });
     await flushPromises();
 
-    expect(wrapper.get('[data-testid="heard-hint"]').text()).toBe(
-      "No speech heard — say “Hey Acuract” or click Talk to try again.",
+    expect(wrapper.get('[data-testid="heard-hint"]').text()).toContain(
+      "I didn’t catch that",
     );
   });
 
-  it("offers a Wake phrase / Direct talk toggle that is clear about what is active", async () => {
+  it("uses a single wake-phrase experience with Talk as accessible fallback", async () => {
     const wrapper = mountWithI18n(App);
     await flushPromises();
 
-    const wake = wrapper.get('[data-testid="voice-mode-wake"]');
-    const direct = wrapper.get('[data-testid="voice-mode-direct"]');
-    expect(wrapper.get('[data-testid="voice-mode-toggle"]').attributes("role")).toBe("radiogroup");
-    expect(wake.attributes("aria-checked")).toBe("true");
-    expect(direct.attributes("aria-checked")).toBe("false");
+    expect(wrapper.find('[data-testid="voice-mode-toggle"]').exists()).toBe(false);
+    expect(wrapper.find('#feedback-tab').exists()).toBe(false);
+    expect(wrapper.find('#review-tab').exists()).toBe(false);
+    expect(wrapper.find('#workflow-tab').exists()).toBe(false);
+    expect(wrapper.find('[data-testid="how-to-use"]').exists()).toBe(true);
     expect(wrapper.get('[data-testid="voice-state-line"]').text()).toBe("Waiting for “Hey Acuract”");
-
-    await direct.trigger("click");
-    await flushPromises();
-
-    expect(localStorage.getItem(VOICE_MODE_STORAGE_KEY)).toBe("direct");
-    expect(direct.attributes("aria-checked")).toBe("true");
-    expect(wake.attributes("aria-checked")).toBe("false");
-    expect(wrapper.get('[data-testid="voice-state-line"]').text()).toBe("Press Talk to start");
-    expect(wrapper.get('[data-testid="agent-status"]').text()).toBe("Press Talk");
-    expect(wrapper.get('[data-testid="transcript-empty"]').text()).toBe("Press Talk, then speak your turn.");
-    expect(wrapper.text()).toContain("Direct talk is on");
-  });
-
-  it("starts an active turn right away in Direct talk and shows Stop while listening", async () => {
-    localStorage.setItem(VOICE_MODE_STORAGE_KEY, "direct");
-    const wrapper = mountWithI18n(App);
-    await flushPromises();
-    expect(wrapper.get('[data-testid="voice-mode-direct"]').attributes("aria-checked")).toBe("true");
+    expect(wrapper.get('[data-testid="voice-wake-hint"]').text()).toContain("Talk");
 
     await wrapper.get('[data-testid="talk"]').trigger("click");
     await flushPromises();
@@ -255,15 +236,25 @@ describe("live voice feedback", () => {
 
     sendUpdate({ state: "listening" });
     await flushPromises();
-    expect(wrapper.get('[data-testid="end-turn"]').text()).toBe("Stop");
+    expect(wrapper.get('[data-testid="end-turn"]').text()).toBe("End turn");
     expect(wrapper.get('[data-testid="voice-state-line"]').text()).toContain("Listening — speak now");
-    // The mode cannot flip mid-turn.
-    expect(
-      (wrapper.get('[data-testid="voice-mode-wake"]').element as HTMLButtonElement).disabled,
-    ).toBe(true);
 
     await wrapper.get('[data-testid="end-turn"]').trigger("click");
     expect(mocks.stopVoiceCapture).toHaveBeenCalledTimes(1);
+  });
+
+  it("opens Contact with support email and phone links", async () => {
+    const wrapper = mountWithI18n(App);
+    await flushPromises();
+
+    await wrapper.get('[data-testid="contact-button"]').trigger("click");
+    await flushPromises();
+    const email = wrapper.get('[data-testid="contact-email"]');
+    const phone = wrapper.get('[data-testid="contact-phone"]');
+    expect(email.text()).toBe("enoch.dongbo@ekddigital.com");
+    expect(email.attributes("href")).toBe("mailto:enoch.dongbo@ekddigital.com");
+    expect(phone.text()).toBe("+8618506832159");
+    expect(phone.attributes("href")).toBe("tel:+8618506832159");
   });
 
   it("ends the turn with Esc while listening", async () => {
@@ -298,7 +289,7 @@ describe("live voice feedback", () => {
     sendUpdate({ state: "idle", turnEnded: true });
     await flushPromises();
     expect(mocks.requestDemoFeedback).toHaveBeenCalledTimes(1);
-    expect(wrapper.get('[data-testid="heard-hint"]').text()).toContain("No speech heard");
+    expect(wrapper.get('[data-testid="heard-hint"]').text()).toContain("I didn’t catch that");
   });
 });
 
@@ -405,6 +396,8 @@ describe("multi-turn follow-up listening", () => {
     expect(wrapper.get('[data-testid="voice-state-line"]').text()).toBe(
       "Waiting for “Hey Acuract”",
     );
-    expect(wrapper.find('[data-testid="heard-hint"]').exists()).toBe(false);
+    expect(wrapper.get('[data-testid="heard-hint"]').text()).toContain(
+      "Back to waiting for “Hey Acuract”",
+    );
   });
 });

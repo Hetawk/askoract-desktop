@@ -7,6 +7,32 @@ language.
 
 ## Unreleased
 
+## 0.1.7
+
+- **Cleaner conversation UI.** One surface: transcript + inline reply. Removed
+  the Wake / Direct talk pill and the Response / Review / Workflow tabs.
+  **Talk** stays as the accessible wake-phrase fallback. Workflow becomes a
+  collapsible **How to use** guide. Top bar keeps Local-first + Local API
+  status and adds a discreet **Contact** panel (EN + 中文). Narrow widths use
+  a single scrolling column.
+- **Named busy statuses.** Processing speech, figuring that out, still
+  researching a recommend-only reply, and speaking reply — with a live status
+  strip (EN + 中文). Wake-wait stays silent.
+- **Queue while busy.** Extra speech or Send during a reply is acknowledged
+  (“Got it — we’ll take that next”) and processed after the current reply —
+  never silently dropped.
+- **Silence UX.** Mid-turn empty capture → “I didn’t catch that”; follow-up
+  silence → one soft check-in (“I’m still here…”) then back to Hey Acuract;
+  idle timers freeze while TTS / feedback / queue work runs.
+- **Thank-you close.** After a reply, “thank you” / “that’s all” (and 谢谢)
+  ends the conversation gracefully without a bogus feedback request; optional
+  short “You’re welcome” when Auto-speak is on. Wake-path phantom “Thank you.”
+  from silence stays filtered.
+- **Advanced sheet.** Auto-speak, barge-in, and speech language (EN / 中文 /
+  FR). Typed **Send** matches Talk for feedback.
+- Builds on 0.1.5–0.1.6: camera ownership, local turn history, in-app updater
+  progress + Restart now/later, auto-speak.
+
 ## 0.1.6
 
 - **Auto-speak replies.** When a recommend-only response arrives, AskOrAct

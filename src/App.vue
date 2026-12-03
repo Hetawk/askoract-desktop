@@ -3,14 +3,14 @@ import { isTauri } from "@tauri-apps/api/core";
 import { computed, onMounted, onUnmounted, ref, watch } from "vue";
 import { useI18n } from "vue-i18n";
 import type { DownloadEvent, Update } from "@tauri-apps/plugin-updater";
+import AdvancedSettingsSheet from "./components/AdvancedSettingsSheet.vue";
+import BusyStatusStrip from "./components/BusyStatusStrip.vue";
 import CameraPanel, { type CameraDiagnosticsEvent } from "./components/CameraPanel.vue";
-import ReviewPanels from "./components/ReviewPanels.vue";
-import QwenFeedbackPanel from "./components/QwenFeedbackPanel.vue";
+import HowToUseGuide from "./components/HowToUseGuide.vue";
 import TopBar from "./components/TopBar.vue";
 import TranscriptPanel from "./components/TranscriptPanel.vue";
 import UpdateNotice from "./components/UpdateNotice.vue";
 import VoicePanel, { type HeardHint, type VoiceDiagnosticsView } from "./components/VoicePanel.vue";
-import WorkflowSidebar from "./components/WorkflowSidebar.vue";
 import { resolveWakePhrase } from "./config/wake";
 import { agentStatusLabel, modelFailureMessage, validationReasonMessage } from "./i18n";
 import { probeMediaDeviceDiagnostics, type MediaDeviceDiagnostics } from "./services/camera";
@@ -33,6 +33,7 @@ import {
   persistAutoSpeak,
   readStoredAutoSpeak,
 } from "./services/autoSpeak";
+import { isConversationCloser } from "./services/conversationClose";
 import {
   clearConversationTurns,
   loadConversationTurns,
@@ -40,11 +41,28 @@ import {
 } from "./services/conversationStore";
 import {
   buildArchivedTurn,
-  isSilentFollowUpIdleEnd,
   shouldAutoRequestFeedback,
   type ConversationTurn,
 } from "./services/conversationTurns";
-import { persistVoiceMode, readStoredVoiceMode } from "./services/voiceMode";
+import {
+  FOLLOW_UP_CHECKIN_MS,
+  MID_TURN_SILENCE_MS,
+  resolveEmptyCaptureSilence,
+  shouldFreezeIdleTimers,
+  shouldOfferFollowUpCheckIn,
+} from "./services/silenceUx";
+import {
+  persistSpeechLanguage,
+  readStoredSpeechLanguage,
+  speechLanguageToBcp47,
+  type SpeechLanguage,
+} from "./services/speechLanguage";
+import {
+  buildQueuedTurn,
+  dequeueNextTurn,
+  enqueueTurn,
+  type QueuedTurn,
+} from "./services/turnQueue";
 import {
   cancelWhisperModelDownload,
   downloadWhisperModel,
@@ -68,9 +86,7 @@ import {
   isWakeSpeechAvailable,
   WakePhraseListener,
 } from "./services/wakePhrase";
-import type { CameraQualityCue } from "./types/camera";
 import { resolveAgentUiStatus } from "./types/agentStatus";
-import type { TurnPhase } from "./types/interaction";
 import type {
   AudioDiagnostics,
   TranscriptEntry,
@@ -83,10 +99,24 @@ import type {
   WakeEngineState,
 } from "./types/voice";
 
-/** End the turn after this much silence following the last transcript chunk. */
-const SILENCE_END_MS = 2_800;
-/** How long the "Heard …" / "No speech" hint stays before fading out. */
+/** How long the "Heard …" / silence status hint stays before fading out. */
 const HEARD_HINT_MS = 5_000;
+const BARGE_IN_STORAGE_KEY = "askoract.desktop.bargeIn";
+
+function readStoredBargeIn(): boolean {
+  if (typeof localStorage === "undefined") {
+    return true;
+  }
+  try {
+    const stored = localStorage.getItem(BARGE_IN_STORAGE_KEY);
+    if (stored === "0" || stored === "false") {
+      return false;
+    }
+    return true;
+  } catch {
+    return true;
+  }
+}
 
 const { t, locale } = useI18n();
 const nativeApp = isTauri();
@@ -100,7 +130,8 @@ const transcript = ref<TranscriptEntry[]>([]);
 const conversationHistory = ref<ConversationTurn[]>([]);
 /** Interim text for the chunk being spoken right now; replaced by the final chunk. */
 const partialText = ref("");
-const voiceMode = ref<VoiceMode>(readStoredVoiceMode());
+/** Single wake-phrase experience; Talk remains the accessible fallback. */
+const voiceMode = ref<VoiceMode>("wake");
 const heardHint = ref<HeardHint | null>(null);
 const draftText = ref("");
 const validationMessage = ref("");
@@ -115,7 +146,11 @@ const feedbackError = ref("");
 const apiStatus = ref<"checking" | "connected" | "disconnected">("checking");
 const assistantSpeaking = ref(false);
 const autoSpeakEnabled = ref(readStoredAutoSpeak());
-const activePanel = ref<"feedback" | "review" | "workflow">("feedback");
+const bargeInEnabled = ref(readStoredBargeIn());
+const speechLanguage = ref<SpeechLanguage>(readStoredSpeechLanguage());
+const turnQueue = ref<QueuedTurn[]>([]);
+const queueNotice = ref("");
+const feedbackElapsedMs = ref(0);
 const modelDownloadProgress = ref<number | null>(null);
 const modelInstalled = ref(false);
 const modelDownloaded = ref(false);
@@ -126,7 +161,6 @@ let modelPollTimer: number | undefined;
 const turnComplete = ref(false);
 /** After a reply, briefly listen for the next utterance without the wake phrase. */
 const followUpListening = ref(false);
-const cameraQualityCue = ref<CameraQualityCue | null>(null);
 const updateStatus = ref<
   "hidden" | "available" | "downloading" | "ready" | "error"
 >("hidden");
@@ -161,9 +195,13 @@ let nextEntryId = 0;
 let turnSegmentCount = 0;
 let apiCheckRequestId = 0;
 let silenceTimer: number | undefined;
+let followUpCheckInTimer: number | undefined;
+let feedbackElapsedTimer: number | undefined;
 let wakeListener: WakePhraseListener | null = null;
 let feedbackRequestId = 0;
 let autoFeedbackPending = false;
+let followUpCheckInOffered = false;
+let feedbackStartedAt = 0;
 
 const feedbackMatchesTranscript = computed(() => {
   const draft = draftText.value.trim();
@@ -181,13 +219,26 @@ const micBusy = computed(
     state.value === "transcribing",
 );
 
+/** Draft/Talk stay usable while feedback loads so the next turn can queue. */
 const inputLocked = computed(
   () =>
     micBusy.value ||
-    feedbackLoading.value ||
     assistantSpeaking.value ||
     state.value === "checking_model" ||
     state.value === "installing_model",
+);
+
+const idleTimersFrozen = computed(() =>
+  shouldFreezeIdleTimers({
+    assistantSpeaking: assistantSpeaking.value,
+    feedbackLoading: feedbackLoading.value,
+    queuedCount: turnQueue.value.length,
+    voiceBusy:
+      state.value === "transcribing" ||
+      state.value === "requesting" ||
+      state.value === "checking_model" ||
+      state.value === "installing_model",
+  }),
 );
 
 const wakePauseRequired = computed(
@@ -268,43 +319,12 @@ const diagnosticsSnapshot = computed<VoiceDiagnosticsView>(() => {
   };
 });
 
-const turnPhase = computed<TurnPhase>(() => {
-  if (
-    state.value === "error" ||
-    state.value === "unavailable" ||
-    state.value === "model_missing" ||
-    (nativeApp && modelInstalled.value && wakeEngineState.value === "unavailable")
-  ) {
-    return "unavailable";
-  }
-  if (
-    state.value === "checking_model" ||
-    state.value === "installing_model" ||
-    state.value === "requesting" ||
-    state.value === "transcribing"
-  ) {
-    return "processing";
-  }
-  if (state.value === "listening") {
-    return "listening";
-  }
-  if (feedbackLoading.value) {
-    return "awaiting_feedback";
-  }
-  if (feedback.value && feedbackMatchesTranscript.value) {
-    return "feedback_ready";
-  }
-  if (turnComplete.value || draftText.value.trim()) {
-    return "review";
-  }
-  return "ready";
-});
-
 /** Honest status — never claims wake is ready when native mic/wake is unavailable. */
 const agentStatus = computed(() =>
   resolveAgentUiStatus({
     voiceState: state.value,
     feedbackLoading: feedbackLoading.value,
+    feedbackElapsedMs: feedbackElapsedMs.value,
     assistantSpeaking: assistantSpeaking.value,
     wakeUnavailable:
       nativeApp && modelInstalled.value && wakeEngineState.value === "unavailable",
@@ -320,26 +340,6 @@ const agentStatusLabelText = computed(() =>
     followUpListening.value,
   ),
 );
-
-const feedbackBlockedReason = computed(() => {
-  if (micBusy.value) {
-    return t("feedback.blockedSpeaking");
-  }
-  if (feedbackLoading.value) {
-    return t("feedback.blockedInProgress");
-  }
-  if (assistantSpeaking.value) {
-    return t("feedback.blockedWaitSpeak");
-  }
-  if (!draftText.value.trim()) {
-    return t("feedback.blockedEmpty");
-  }
-  const validation = validateTranscriptDraft(draftText.value);
-  if (!validation.ok) {
-    return validationReasonMessage(t, validation.code);
-  }
-  return "";
-});
 
 async function applyWindowTitle() {
   const title = t("app.windowTitle");
@@ -393,16 +393,69 @@ function clearSilenceTimer() {
   }
 }
 
+function clearFollowUpCheckInTimer() {
+  if (followUpCheckInTimer !== undefined) {
+    window.clearTimeout(followUpCheckInTimer);
+    followUpCheckInTimer = undefined;
+  }
+}
+
+function clearFeedbackElapsedTimer() {
+  if (feedbackElapsedTimer !== undefined) {
+    window.clearInterval(feedbackElapsedTimer);
+    feedbackElapsedTimer = undefined;
+  }
+  feedbackElapsedMs.value = 0;
+  feedbackStartedAt = 0;
+}
+
+function startFeedbackElapsedTimer() {
+  clearFeedbackElapsedTimer();
+  feedbackStartedAt = Date.now();
+  feedbackElapsedMs.value = 0;
+  feedbackElapsedTimer = window.setInterval(() => {
+    feedbackElapsedMs.value = Date.now() - feedbackStartedAt;
+  }, 250);
+}
+
 function scheduleSilenceEnd() {
   clearSilenceTimer();
-  if (state.value !== "listening") {
+  if (state.value !== "listening" || idleTimersFrozen.value) {
     return;
   }
+  // Mid-turn end-of-speech timeout stays short; follow-up idle is separate (Rust + check-in).
   silenceTimer = window.setTimeout(() => {
-    if (state.value === "listening") {
+    if (state.value === "listening" && !idleTimersFrozen.value) {
       void stopListening();
     }
-  }, SILENCE_END_MS);
+  }, MID_TURN_SILENCE_MS);
+}
+
+function scheduleFollowUpCheckIn() {
+  clearFollowUpCheckInTimer();
+  if (
+    !shouldOfferFollowUpCheckIn({
+      followUpListening: followUpListening.value,
+      alreadyOffered: followUpCheckInOffered,
+      frozen: idleTimersFrozen.value,
+    })
+  ) {
+    return;
+  }
+  followUpCheckInTimer = window.setTimeout(() => {
+    followUpCheckInTimer = undefined;
+    if (
+      !followUpListening.value ||
+      idleTimersFrozen.value ||
+      followUpCheckInOffered ||
+      turnSegmentCount > 0
+    ) {
+      return;
+    }
+    followUpCheckInOffered = true;
+    // One soft check-in only — wake-wait itself stays silent forever.
+    showHeardHint("soft_reprompt", t("agent.followUpCheckIn"));
+  }, FOLLOW_UP_CHECKIN_MS);
 }
 
 function clearHeardHint() {
@@ -500,7 +553,11 @@ function handleVoiceLevel(levelUpdate: VoiceLevelUpdate) {
   micLevel.value = levelUpdate.level;
   speechActive.value = levelUpdate.speechActive;
   // Barge-in: stop TTS when the user starts talking over a spoken reply.
-  if (levelUpdate.speechActive && assistantSpeaking.value) {
+  if (
+    bargeInEnabled.value &&
+    levelUpdate.speechActive &&
+    assistantSpeaking.value
+  ) {
     stopSpeaking({ resumeWake: false });
   }
   if (levelUpdate.deviceName) {
@@ -586,25 +643,55 @@ function handleVoiceUpdate(update: VoiceUpdate) {
 
   if (update.turnEnded) {
     clearSilenceTimer();
+    clearFollowUpCheckInTimer();
     partialText.value = "";
     syncDraftFromTranscript();
-    const silentFollowUp = isSilentFollowUpIdleEnd(
-      followUpListening.value,
+    const wasFollowUp = followUpListening.value;
+    const silenceOutcome = resolveEmptyCaptureSilence({
+      followUpListening: wasFollowUp,
       turnSegmentCount,
-    );
+    });
     followUpListening.value = false;
-    if (turnSegmentCount === 0) {
-      if (!silentFollowUp) {
-        // The mic was open but nothing usable was heard: say so instead of going quiet.
-        showHeardHint("no_speech");
-      }
+    followUpCheckInOffered = false;
+
+    // Graceful close: real post-reply “thank you” / “that’s all” — no /v1/feedback.
+    if (
+      wasFollowUp &&
+      turnSegmentCount > 0 &&
+      isConversationCloser(transcriptText.value || draftText.value)
+    ) {
       turnComplete.value = false;
       autoFeedbackPending = false;
+      clearCurrentTurnFields();
+      showHeardHint(
+        "follow_up_idle",
+        t("agent.conversationClosed", { phrase: wakePhrase }),
+      );
+      if (autoSpeakEnabled.value) {
+        speakFeedback(t("agent.youreWelcome"), { auto: true, closerAck: true });
+      }
+      armWakeIfReady();
+    } else if (turnSegmentCount === 0) {
+      turnComplete.value = false;
+      autoFeedbackPending = false;
+      if (silenceOutcome === "follow_up_idle") {
+        showHeardHint(
+          "follow_up_idle",
+          t("agent.followUpIdle", { phrase: wakePhrase }),
+        );
+      } else if (silenceOutcome === "mid_turn_no_speech") {
+        // Soft “didn’t catch that” once — never invent a turn from phantoms.
+        showHeardHint(
+          "no_speech",
+          t("agent.didntCatchThat", { phrase: wakePhrase }),
+        );
+      }
     } else if (shouldAutoRequestFeedback(turnSegmentCount)) {
       turnComplete.value = true;
       autoFeedbackPending = false;
-      activePanel.value = "feedback";
-      if (!feedbackLoading.value) {
+      if (feedbackLoading.value) {
+        enqueueDraftTurn("voice");
+      } else {
         void requestFeedback({ auto: true });
       }
     } else {
@@ -613,7 +700,6 @@ function handleVoiceUpdate(update: VoiceUpdate) {
     }
   } else if (update.state === "idle" && turnComplete.value) {
     syncDraftFromTranscript();
-    activePanel.value = "feedback";
     if (autoFeedbackPending && shouldAutoRequestFeedback(turnSegmentCount)) {
       autoFeedbackPending = false;
       void requestFeedback({ auto: true });
@@ -679,10 +765,6 @@ function disarmWake() {
 }
 
 function armWakeIfReady() {
-  if (voiceMode.value !== "wake") {
-    // Direct talk: no idle wake decoding; Talk starts a turn on demand.
-    return;
-  }
   if (nativeApp) {
     if (modelInstalled.value && wakeEngineState.value === "stopped") {
       void ensureNativeWakeRunning();
@@ -712,35 +794,6 @@ function armWakeIfReady() {
   wakeListener.start();
 }
 
-/** Switch between hands-free wake phrase and push-to-talk without leaving stale listeners. */
-async function setVoiceMode(mode: VoiceMode) {
-  if (mode === voiceMode.value || micBusy.value || inputLocked.value) {
-    return;
-  }
-  voiceMode.value = mode;
-  persistVoiceMode(mode);
-  followUpListening.value = false;
-  clearHeardHint();
-  errorMessage.value = "";
-  wakeError.value = "";
-  if (mode === "direct") {
-    disarmWake();
-    if (nativeApp) {
-      try {
-        await stopWakeListening();
-      } catch {
-        // Worker may already be stopped; Talk will start a fresh one.
-      }
-      wakeEngineState.value = "stopped";
-      micLevel.value = 0;
-      speechActive.value = false;
-    }
-    return;
-  }
-  wakeEngineState.value = "stopped";
-  armWakeIfReady();
-}
-
 async function retryWakeEngine() {
   errorMessage.value = "";
   wakeError.value = "";
@@ -751,9 +804,7 @@ async function retryWakeEngine() {
       state.value = modelInstalled.value ? "idle" : "model_missing";
     }
     await ensureNativeWakeRunning();
-    if (voiceMode.value !== "wake") {
-      await refreshDiagnostics();
-    }
+    await refreshDiagnostics();
   } else {
     armWakeIfReady();
   }
@@ -1125,6 +1176,8 @@ onUnmounted(() => {
   unlistenUpdates?.();
   unlistenLevels?.();
   unlistenHeard?.();
+  clearFollowUpCheckInTimer();
+  clearFeedbackElapsedTimer();
   stopSpeaking();
 });
 
@@ -1132,19 +1185,20 @@ async function startListening(opts: { fromWake?: boolean; fromFollowUp?: boolean
   if (inputLocked.value && state.value !== "idle" && state.value !== "error") {
     return;
   }
-  if (feedbackLoading.value || assistantSpeaking.value) {
-    return;
-  }
-  stopSpeaking();
+  // Allow Talk while feedback loads so the finished utterance can queue.
+  stopSpeaking({ resumeWake: false });
   disarmWake();
   clearSilenceTimer();
+  clearFollowUpCheckInTimer();
   if (opts.fromFollowUp) {
     clearHeardHint();
     partialText.value = "";
     turnSegmentCount = 0;
     followUpListening.value = true;
+    followUpCheckInOffered = false;
   } else {
     followUpListening.value = false;
+    followUpCheckInOffered = false;
   }
   const previousTurnComplete = turnComplete.value;
   validationMessage.value = "";
@@ -1174,12 +1228,13 @@ async function startListening(opts: { fromWake?: boolean; fromFollowUp?: boolean
 
 /** After a reply in wake mode, open a short follow-up listen window (no wake phrase). */
 async function beginFollowUpListening() {
-  if (!nativeApp || voiceMode.value !== "wake" || inputLocked.value) {
+  if (!nativeApp || voiceMode.value !== "wake") {
     armWakeIfReady();
     return;
   }
   try {
     await startListening({ fromFollowUp: true });
+    scheduleFollowUpCheckIn();
   } catch {
     followUpListening.value = false;
     armWakeIfReady();
@@ -1279,8 +1334,50 @@ async function clearPersistedHistory() {
   }
 }
 
+function enqueueDraftTurn(source: "voice" | "typed") {
+  const turn = buildQueuedTurn({
+    id: `queued-${++nextEntryId}`,
+    text: draftText.value,
+    source,
+  });
+  if (!turn) {
+    return false;
+  }
+  turnQueue.value = enqueueTurn(turnQueue.value, turn);
+  queueNotice.value = t("agent.queuedNext", { count: turnQueue.value.length });
+  showHeardHint("queued", queueNotice.value);
+  draftText.value = "";
+  transcript.value = [];
+  partialText.value = "";
+  turnSegmentCount = 0;
+  turnComplete.value = false;
+  return true;
+}
+
+function processQueuedTurnIfAny() {
+  const { next, rest } = dequeueNextTurn(turnQueue.value);
+  turnQueue.value = rest;
+  if (!next) {
+    queueNotice.value = "";
+    return;
+  }
+  queueNotice.value =
+    rest.length > 0 ? t("agent.queuedNext", { count: rest.length }) : "";
+  draftText.value = next.text;
+  transcript.value = [
+    { id: `segment-${++nextEntryId}`, text: next.text },
+  ];
+  turnSegmentCount = 1;
+  turnComplete.value = true;
+  void requestFeedback({ auto: true });
+}
+
 async function requestFeedback(opts: { auto?: boolean } = {}) {
-  if (feedbackLoading.value || micBusy.value || assistantSpeaking.value) {
+  if (micBusy.value || assistantSpeaking.value) {
+    return;
+  }
+  if (feedbackLoading.value) {
+    enqueueDraftTurn(opts.auto ? "voice" : "typed");
     return;
   }
 
@@ -1289,9 +1386,6 @@ async function requestFeedback(opts: { auto?: boolean } = {}) {
     const reason = validationReasonMessage(t, validation.code);
     validationMessage.value = reason;
     feedbackError.value = reason;
-    if (!opts.auto) {
-      activePanel.value = "feedback";
-    }
     armWakeIfReady();
     return;
   }
@@ -1300,13 +1394,14 @@ async function requestFeedback(opts: { auto?: boolean } = {}) {
   draftText.value = text;
   const requestId = ++feedbackRequestId;
   feedbackLoading.value = true;
+  startFeedbackElapsedTimer();
   followUpListening.value = false;
+  clearFollowUpCheckInTimer();
   feedbackTranscript.value = text;
   feedback.value = "";
   feedbackModel.value = "";
   feedbackError.value = "";
   validationMessage.value = "";
-  activePanel.value = "feedback";
   disarmWake();
   try {
     const result = await requestDemoFeedback(text);
@@ -1325,16 +1420,16 @@ async function requestFeedback(opts: { auto?: boolean } = {}) {
   } finally {
     if (requestId === feedbackRequestId) {
       feedbackLoading.value = false;
+      clearFeedbackElapsedTimer();
       const replyReady =
         Boolean(feedback.value.trim()) && !feedbackError.value;
       const canFollowUp =
         Boolean(opts.auto) &&
         nativeApp &&
         voiceMode.value === "wake" &&
-        replyReady;
+        replyReady &&
+        turnQueue.value.length === 0;
       if (canFollowUp) {
-        // Keep the latest reply on screen; archive it when the next turn starts.
-        // Free the capture slot so follow-up speech cannot re-submit this draft.
         transcript.value = [];
         draftText.value = "";
         partialText.value = "";
@@ -1343,12 +1438,13 @@ async function requestFeedback(opts: { auto?: boolean } = {}) {
         autoFeedbackPending = false;
         validationMessage.value = "";
         await beginFollowUpListening();
-      } else {
+      } else if (turnQueue.value.length === 0) {
         armWakeIfReady();
       }
-      // Auto-speak after follow-up is armed so startListening does not cancel TTS.
       if (replyReady && autoSpeakEnabled.value) {
         speakFeedback(feedback.value, { auto: true });
+      } else if (turnQueue.value.length > 0) {
+        processQueuedTurnIfAny();
       }
     }
   }
@@ -1362,7 +1458,24 @@ function setAutoSpeakEnabled(enabled: boolean) {
   }
 }
 
-function speakFeedback(text: string, opts: { auto?: boolean } = {}) {
+function setBargeInEnabled(enabled: boolean) {
+  bargeInEnabled.value = enabled;
+  try {
+    localStorage.setItem(BARGE_IN_STORAGE_KEY, enabled ? "1" : "0");
+  } catch {
+    // ignore
+  }
+}
+
+function setSpeechLanguage(lang: SpeechLanguage) {
+  speechLanguage.value = lang;
+  persistSpeechLanguage(lang);
+}
+
+function speakFeedback(
+  text: string,
+  opts: { auto?: boolean; closerAck?: boolean } = {},
+) {
   const trimmed = text.trim();
   if (!trimmed) {
     return;
@@ -1375,17 +1488,30 @@ function speakFeedback(text: string, opts: { auto?: boolean } = {}) {
   }
   window.speechSynthesis.cancel();
   const utterance = new SpeechSynthesisUtterance(trimmed);
-  utterance.lang = locale.value === "zh-CN" ? "zh-CN" : "en-US";
+  utterance.lang = speechLanguageToBcp47(speechLanguage.value);
   utterance.onstart = () => {
     assistantSpeaking.value = true;
-    // Keep follow-up capture running so barge-in can interrupt speech.
+    clearSilenceTimer();
+    clearFollowUpCheckInTimer();
     if (!followUpListening.value) {
       disarmWake();
     }
   };
   utterance.onend = () => {
     assistantSpeaking.value = false;
-    if (!followUpListening.value && state.value === "idle") {
+    if (opts.closerAck) {
+      armWakeIfReady();
+      return;
+    }
+    if (turnQueue.value.length > 0) {
+      processQueuedTurnIfAny();
+      return;
+    }
+    if (followUpListening.value) {
+      scheduleFollowUpCheckIn();
+      return;
+    }
+    if (state.value === "idle") {
       armWakeIfReady();
     }
   };
@@ -1420,7 +1546,7 @@ function stopSpeaking(opts: { resumeWake?: boolean } = {}) {
 
 <template>
   <div class="flex h-dvh min-h-0 flex-col overflow-hidden bg-slate-50 text-slate-900">
-    <TopBar :api-status="apiStatus" />
+    <TopBar :api-status="apiStatus" @check-connection="refreshApiStatus" />
 
     <main
       class="mx-auto flex min-h-0 w-full min-w-0 max-w-[92rem] flex-1 flex-col gap-1.5 overflow-hidden px-3 py-1.5 sm:gap-2.5 sm:px-5 sm:py-2.5 lg:gap-3 lg:px-8 lg:py-3 short:gap-1 short:py-1"
@@ -1439,16 +1565,22 @@ function stopSpeaking(opts: { resumeWake?: boolean } = {}) {
         @restart-later="deferDesktopUpdateRestart"
       />
 
+      <BusyStatusStrip
+        :status="agentStatus"
+        :label="agentStatusLabelText"
+        :queue-notice="queueNotice"
+      />
+
       <!--
-        Wide (≥1024): transcript | right rail side-by-side.
-        Narrow: stack with transcript as primary row; rail capped + scrolls.
+        Wide (≥1024): conversation | voice controls side-by-side.
+        Narrow: single column — transcript first, then Talk / guide.
       -->
       <div
-        class="grid min-h-0 min-w-0 flex-1 gap-2 sm:gap-3 max-lg:grid-rows-[minmax(0,1fr)_minmax(10.5rem,min(38vh,22rem))] lg:grid-cols-[minmax(0,1fr)_minmax(16rem,20rem)] lg:grid-rows-none xl:grid-cols-[minmax(0,1.95fr)_minmax(16rem,22rem)]"
+        class="grid min-h-0 min-w-0 flex-1 gap-2 sm:gap-3 max-lg:auto-rows-min max-lg:grid-cols-1 max-lg:overflow-y-auto max-lg:overscroll-contain lg:grid-cols-[minmax(0,1fr)_minmax(16rem,20rem)] lg:grid-rows-none lg:overflow-hidden xl:grid-cols-[minmax(0,1.95fr)_minmax(16rem,22rem)]"
         data-testid="app-layout"
       >
         <TranscriptPanel
-          class="min-h-0 min-w-0 overflow-hidden"
+          class="min-h-[16rem] min-w-0 overflow-hidden max-lg:min-h-[20rem] lg:min-h-0"
           :entries="transcript"
           :history="conversationHistory"
           :state="state"
@@ -1473,20 +1605,20 @@ function stopSpeaking(opts: { resumeWake?: boolean } = {}) {
           @speak="speakFeedback"
           @stop-speaking="stopSpeaking"
           @update:auto-speak-enabled="setAutoSpeakEnabled"
+          @send-turn="requestFeedback()"
         >
           <template #camera>
             <CameraPanel
               ref="cameraPanelRef"
               variant="circle"
               :auto-start="true"
-              @quality-cue="cameraQualityCue = $event"
               @diagnostics="handleCameraDiagnostics"
             />
           </template>
         </TranscriptPanel>
 
         <aside
-          class="flex min-h-0 min-w-0 flex-col gap-2 overflow-y-auto overscroll-contain sm:gap-3 lg:overflow-hidden short:gap-1.5"
+          class="flex min-h-0 min-w-0 flex-col gap-2 overflow-y-auto overscroll-contain sm:gap-3 lg:min-h-0 lg:overflow-y-auto short:gap-1.5"
           :aria-label="t('app.controlsAria')"
           data-testid="right-rail"
         >
@@ -1515,7 +1647,6 @@ function stopSpeaking(opts: { resumeWake?: boolean } = {}) {
               :voice-mode="voiceMode"
               :heard-hint="heardHint"
               :follow-up-listening="followUpListening"
-              @set-mode="setVoiceMode"
               @install="installModel"
               @download="downloadModel"
               @cancel-download="cancelModelDownload"
@@ -1528,85 +1659,17 @@ function stopSpeaking(opts: { resumeWake?: boolean } = {}) {
             />
           </div>
 
-          <nav
-            class="flex shrink-0 gap-1 rounded-xl border border-slate-200 bg-white p-1"
-            role="tablist"
-            :aria-label="t('app.toolsAria')"
-          >
-            <button
-              id="feedback-tab"
-              class="min-h-9 min-w-0 flex-1 truncate rounded-lg px-1.5 text-xs font-bold transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-cyan-800 sm:px-2"
-              :class="activePanel === 'feedback' ? 'bg-cyan-900 text-white' : 'text-slate-600 hover:bg-slate-100'"
-              type="button"
-              role="tab"
-              :aria-selected="activePanel === 'feedback'"
-              aria-controls="feedback-panel"
-              @click="activePanel = 'feedback'"
-            >
-              {{ t("app.tabFeedback") }}
-            </button>
-            <button
-              id="review-tab"
-              class="min-h-9 min-w-0 flex-1 truncate rounded-lg px-1.5 text-xs font-bold transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-cyan-800 sm:px-2"
-              :class="activePanel === 'review' ? 'bg-cyan-900 text-white' : 'text-slate-600 hover:bg-slate-100'"
-              type="button"
-              role="tab"
-              :aria-selected="activePanel === 'review'"
-              aria-controls="review-panel"
-              @click="activePanel = 'review'"
-            >
-              {{ t("app.tabReview") }}
-            </button>
-            <button
-              id="workflow-tab"
-              class="min-h-9 min-w-0 flex-1 truncate rounded-lg px-1.5 text-xs font-bold transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-cyan-800 sm:px-2"
-              :class="activePanel === 'workflow' ? 'bg-cyan-900 text-white' : 'text-slate-600 hover:bg-slate-100'"
-              type="button"
-              role="tab"
-              :aria-selected="activePanel === 'workflow'"
-              aria-controls="workflow-panel"
-              @click="activePanel = 'workflow'"
-            >
-              {{ t("app.tabWorkflow") }}
-            </button>
-          </nav>
+          <AdvancedSettingsSheet
+            class="shrink-0"
+            :auto-speak-enabled="autoSpeakEnabled"
+            :barge-in-enabled="bargeInEnabled"
+            :speech-language="speechLanguage"
+            @update:auto-speak-enabled="setAutoSpeakEnabled"
+            @update:barge-in-enabled="setBargeInEnabled"
+            @update:speech-language="setSpeechLanguage"
+          />
 
-          <div
-            v-if="activePanel === 'feedback'"
-            id="feedback-panel"
-            class="min-h-0 min-w-0 flex-1 overflow-y-auto overscroll-contain"
-            role="tabpanel"
-            aria-labelledby="feedback-tab"
-          >
-            <QwenFeedbackPanel
-              :transcript="draftText"
-              :loading="feedbackLoading"
-              :error-message="feedbackError"
-              :api-status="apiStatus"
-              :turn-phase="turnPhase"
-              :blocked-reason="feedbackBlockedReason"
-              @request="requestFeedback()"
-              @check-connection="refreshApiStatus"
-            />
-          </div>
-          <div
-            v-else-if="activePanel === 'review'"
-            id="review-panel"
-            class="min-h-0 min-w-0 flex-1 overflow-y-auto overscroll-contain"
-            role="tabpanel"
-            aria-labelledby="review-tab"
-          >
-            <ReviewPanels :camera-quality-cue="cameraQualityCue" />
-          </div>
-          <div
-            v-else
-            id="workflow-panel"
-            class="min-h-0 min-w-0 flex-1 overflow-y-auto overscroll-contain"
-            role="tabpanel"
-            aria-labelledby="workflow-tab"
-          >
-            <WorkflowSidebar />
-          </div>
+          <HowToUseGuide class="shrink-0" />
         </aside>
       </div>
 
