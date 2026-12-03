@@ -7,6 +7,19 @@ language.
 
 ## Unreleased
 
+## 0.1.10
+
+- **Branded Windows installer icon.** NSIS setup/uninstall now embed the AskOrAct
+  mascot explicitly (`installerIcon` / `uninstallerIcon`). Regenerated
+  `icon.ico` with classic BMP/DIB frames (PNG-only ICO frames left File Explorer
+  showing the generic setup glyph). App `.exe`, shortcut, and taskbar icons keep
+  using the same brand set; `icon.png` is listed in the Tauri bundle icons.
+- **Live transcript hardening.** Interim words still stream while Listening after
+  the 0.1.9 capture fix; the UI also accepts partials whenever the mic is in an
+  active capture turn (not only when state is already `listening` /
+  `requesting`), so ChatGPT-voice-style words keep appearing through brief state
+  transitions.
+
 ## 0.1.9
 
 - **Live transcript while Listening.** Fixed a 0.1.8 regression where

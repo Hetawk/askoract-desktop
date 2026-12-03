@@ -30,4 +30,17 @@ if (!new RegExp(`^## ${version.replaceAll(".", "\\.")}\\s*$`, "m").test(changelo
   throw new Error(`CHANGELOG.md needs a "## ${version}" section with plain-language release notes.`);
 }
 
+const nsis = tauriConfig.bundle?.windows?.nsis;
+if (nsis?.installerIcon !== "icons/icon.ico" || nsis?.uninstallerIcon !== "icons/icon.ico") {
+  throw new Error(
+    "tauri.conf.json must set bundle.windows.nsis.installerIcon and uninstallerIcon to icons/icon.ico (otherwise Windows setup.exe keeps the generic NSIS icon).",
+  );
+}
+const icons = tauriConfig.bundle?.icon ?? [];
+for (const required of ["icons/icon.ico", "icons/icon.png"]) {
+  if (!icons.includes(required)) {
+    throw new Error(`tauri.conf.json bundle.icon must include ${required}.`);
+  }
+}
+
 console.log(`Release tag v${version} matches all desktop package versions.`);

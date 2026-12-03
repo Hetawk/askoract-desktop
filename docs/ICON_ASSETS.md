@@ -22,17 +22,29 @@ generation. No Tauri/Vue scaffold artwork is used.
 | `128x128@2x.png` | 256×256 |
 | `Square30x30Logo.png`, `Square44x44Logo.png`, `Square71x71Logo.png`, `Square89x89Logo.png`, `Square107x107Logo.png`, `Square142x142Logo.png`, `Square150x150Logo.png`, `Square284x284Logo.png`, `Square310x310Logo.png` | Windows tile sizes named in each filename |
 | `StoreLogo.png` | 50×50 |
-| `icon.ico` | Multi-resolution Windows icon: 16, 24, 32, 48, 64, and 256px |
+| `icon.ico` | Multi-resolution Windows icon: 32 (first), 16, 24, 48, 64, and 256px — classic BMP/DIB frames (not PNG-compressed) |
 | `icon.icns` | Multi-resolution macOS icon: legacy 16px and 32px image/mask chunks, plus PNG chunks at 32, 64, 128, 256, 512, and 1024px |
 
 The configured bundle icons are listed in
-[`src-tauri/tauri.conf.json`](../src-tauri/tauri.conf.json). These variants were
-generated with the project-local Tauri v2 CLI from the square master. To
-regenerate without mixing in mobile assets, direct the generator to a temporary
-output directory, then copy only the desktop files listed above:
+[`src-tauri/tauri.conf.json`](../src-tauri/tauri.conf.json). Windows NSIS also
+sets `bundle.windows.nsis.installerIcon` and `uninstallerIcon` to
+`icons/icon.ico` — without that, setup `.exe` files keep the generic NSIS
+glyph even when the app icon is branded.
+
+PNG/ICNS variants were generated with the project-local Tauri v2 CLI from the
+square master. To regenerate those without mixing in mobile assets, direct the
+generator to a temporary output directory, then copy only the desktop files
+listed above:
 
 ```powershell
 npm run tauri -- icon src/assets/askoract-app-icon-master.png --output .icon-generator-output
+```
+
+After regenerating PNG/ICNS (or whenever `icon.ico` must be NSIS-safe), rebuild
+the Windows ICO with classic BMP/DIB frames:
+
+```powershell
+py -3.12 scripts/regen_windows_ico.py
 ```
 
 The CLI also emits `64x64.png` and Android/iOS assets. Those are not included in

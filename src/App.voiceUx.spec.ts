@@ -178,6 +178,27 @@ describe("live voice feedback", () => {
     expect(pauseOrder).toBeLessThan(captureOrder);
   });
 
+  it("keeps streaming partials through brief transcribing state flaps", async () => {
+    mocks.isTauri.mockReturnValue(true);
+    const wrapper = mountWithI18n(App);
+    await flushPromises();
+
+    sendUpdate({ state: "listening", wakeTriggered: true });
+    await flushPromises();
+    sendUpdate({ state: "listening", text: "blood pressure is" });
+    await flushPromises();
+    // Chunk finalize can briefly report transcribing while the next interim arrives.
+    sendUpdate({ state: "transcribing", text: "blood pressure is one forty", partial: true });
+    await flushPromises();
+
+    expect(wrapper.get('[data-testid="transcript-partial"]').text()).toContain(
+      "blood pressure is one forty",
+    );
+    expect((wrapper.get("#transcript-draft").element as HTMLTextAreaElement).value).toContain(
+      "blood pressure is one forty",
+    );
+  });
+
   it("keeps a single-breath command after the wake phrase in the live transcript", async () => {
     const wrapper = mountWithI18n(App);
     await flushPromises();

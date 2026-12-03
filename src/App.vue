@@ -582,8 +582,15 @@ function handleVoiceUpdate(update: VoiceUpdate) {
   if (update.partial) {
     // Interim words for the chunk still being spoken: show them live (and in
     // the draft), keep listening, and leave finals to the completed segment.
+    // Accept during brief capture-state transitions (mic already open) so the
+    // Live transcript does not go blank between requesting → listening ticks.
     const interim = update.text ? stripTranscriptNoise(update.text) : "";
-    if (interim && (state.value === "listening" || state.value === "requesting")) {
+    const captureOpen =
+      micBusy.value ||
+      state.value === "listening" ||
+      state.value === "requesting" ||
+      state.value === "transcribing";
+    if (interim && captureOpen) {
       state.value = "listening";
       partialText.value = interim;
       const committed = transcriptText.value;
