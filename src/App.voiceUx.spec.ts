@@ -121,11 +121,14 @@ describe("live voice feedback", () => {
   });
 
   it("shows interim words in the Live transcript while the user is still talking", async () => {
+    mocks.isTauri.mockReturnValue(true);
     const wrapper = mountWithI18n(App);
     await flushPromises();
 
     sendUpdate({ state: "listening", wakeTriggered: true });
     await flushPromises();
+    // Native wake clears any TTS/feedback pause so partials are not discarded.
+    expect(mocks.setWakePaused).toHaveBeenCalledWith(false);
     // Nothing spoken yet: clear, pulsing prompt instead of an empty panel.
     expect(wrapper.get('[data-testid="listening-banner"]').text()).toContain("Listening…");
     expect(wrapper.get('[data-testid="listening-banner"]').text()).toContain("Speak now");
@@ -134,6 +137,9 @@ describe("live voice feedback", () => {
     sendUpdate({ state: "listening", text: "what should we", partial: true });
     await flushPromises();
     expect(wrapper.get('[data-testid="transcript-partial"]').text()).toContain("what should we");
+    expect((wrapper.get("#transcript-draft").element as HTMLTextAreaElement).value).toBe(
+      "what should we",
+    );
     expect(wrapper.get('[data-testid="transcript-log"]').text()).not.toContain("Say “Hey Acuract”");
 
     // A longer interim replaces the previous one instead of stacking.
@@ -141,12 +147,35 @@ describe("live voice feedback", () => {
     await flushPromises();
     expect(wrapper.findAll('[data-testid="transcript-partial"]')).toHaveLength(1);
     expect(wrapper.get('[data-testid="transcript-partial"]').text()).toContain("what should we ask next");
+    expect((wrapper.get("#transcript-draft").element as HTMLTextAreaElement).value).toBe(
+      "what should we ask next",
+    );
 
     // The final chunk becomes a real entry and clears the interim row.
     sendUpdate({ state: "listening", text: "What should we ask next?" });
     await flushPromises();
     expect(wrapper.find('[data-testid="transcript-partial"]').exists()).toBe(false);
     expect(wrapper.get('[data-testid="transcript-log"]').text()).toContain("What should we ask next?");
+    expect((wrapper.get("#transcript-draft").element as HTMLTextAreaElement).value).toBe(
+      "What should we ask next?",
+    );
+  });
+
+  it("force-unpauses native wake before Talk so live capture is not frozen", async () => {
+    mocks.isTauri.mockReturnValue(true);
+    const wrapper = mountWithI18n(App);
+    await flushPromises();
+    mocks.setWakePaused.mockClear();
+    mocks.startVoiceCapture.mockClear();
+
+    await wrapper.get('[data-testid="talk"]').trigger("click");
+    await flushPromises();
+
+    expect(mocks.setWakePaused).toHaveBeenCalledWith(false);
+    expect(mocks.startVoiceCapture).toHaveBeenCalledTimes(1);
+    const pauseOrder = mocks.setWakePaused.mock.invocationCallOrder[0];
+    const captureOrder = mocks.startVoiceCapture.mock.invocationCallOrder[0];
+    expect(pauseOrder).toBeLessThan(captureOrder);
   });
 
   it("keeps a single-breath command after the wake phrase in the live transcript", async () => {

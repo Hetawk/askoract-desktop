@@ -400,6 +400,9 @@ pub fn start_voice_capture(
             if existing.mode.load(Ordering::Acquire) == MODE_TURN {
                 return Err("voice_session_already_active".to_owned());
             }
+            // Talk / follow-up must capture immediately even if the UI had
+            // paused wake for TTS or feedback loading.
+            existing.wake_paused.store(false, Ordering::Release);
             existing.mode.store(MODE_TURN, Ordering::Release);
             return Ok(());
         }

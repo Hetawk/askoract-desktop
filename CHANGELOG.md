@@ -7,6 +7,16 @@ language.
 
 ## Unreleased
 
+## 0.1.9
+
+- **Live transcript while Listening.** Fixed a 0.1.8 regression where
+  `wake_paused` (TTS / feedback busy) discarded turn audio, so the UI could show
+  Listening with a moving mic meter but no live words or draft. Talk, barge-in,
+  and wake now force-unpause capture; busy UI only holds idle timers instead of
+  clearing the buffer. Interim Whisper partials use a tighter cadence, pinned
+  English decode for short clips, and stream into both the live transcript and
+  the draft (EN + 中文 UX unchanged).
+
 ## 0.1.8
 
 - **Reliable voice capture after wake / reply.** Bare “Hey Acuract” no longer

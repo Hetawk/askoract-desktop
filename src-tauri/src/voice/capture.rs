@@ -50,9 +50,10 @@ const TURN_AUTO_END_SILENCE_MS: u64 = 2_400;
 /// does not snap back to wake before the clinician can continue.
 const TURN_IDLE_TIMEOUT_MS: u64 = 22_000;
 /// Interim (partial) decode cadence while the user keeps talking in a turn.
-const PARTIAL_MIN_MS: usize = 900;
-const PARTIAL_GROWTH_MS: usize = 600;
-const PARTIAL_INTERVAL_MS: u64 = 1_200;
+/// Tuned for ChatGPT-voice-style live words without flooding the tiny model.
+const PARTIAL_MIN_MS: usize = 550;
+const PARTIAL_GROWTH_MS: usize = 350;
+const PARTIAL_INTERVAL_MS: u64 = 700;
 
 /// Whisper biases toward the prompt's vocabulary. "Acuract" (Ah-KYUR-akt) is a
 /// coined agent name that `ggml-tiny` may hear as "accurate" / "a cure act".
@@ -116,9 +117,11 @@ pub fn wake_decode_settings(wake_phrase: Option<&str>) -> DecodeSettings {
 pub fn turn_decode_settings() -> DecodeSettings {
     DecodeSettings {
         initial_prompt: TURN_PROMPT.to_owned(),
-        language: None,
-        single_segment: false,
-        no_speech_thold: 0.6,
+        // Pin English for short interim clips. Auto-detect on ~0.5–1s audio
+        // often returns empty/phantoms, which left Listening with no live words.
+        language: Some("en"),
+        single_segment: true,
+        no_speech_thold: 0.45,
         suppress_blank: true,
         suppress_nst: true,
     }
@@ -519,6 +522,9 @@ pub fn run_voice_worker(
                         }
                         pre_roll.clear();
                         vad.reset_hangover();
+                        // Active turn must capture immediately — never inherit a
+                        // UI TTS/feedback pause that would discard spoken audio.
+                        control.wake_paused.store(false, Ordering::Release);
                         control.mode.store(MODE_TURN, Ordering::Release);
                         current_mode = MODE_TURN;
                         last_reported_wake_state = "active_turn";
@@ -564,17 +570,14 @@ pub fn run_voice_worker(
             push_pre_roll(&mut pre_roll, &tick_samples, pre_roll_cap);
         } else {
             // MODE_TURN
-            // While the UI pauses for TTS/feedback, freeze idle and ignore
-            // speaker echo so the follow-up window starts after the reply.
-            if wake_paused {
-                turn_segment.clear();
-                turn_segment_has_speech = false;
-                turn_silence_ticks = 0;
-                heard_any_turn_speech = false;
-                last_speech_at = None;
+            // While the UI is busy (TTS / feedback), hold idle/auto-end timers so
+            // a deferred follow-up window is not burned by speaker echo — but do
+            // NOT discard audio. Talk, barge-in, and wake already opened this turn
+            // and must keep streaming live partials (0.1.8 cleared the buffer and
+            // produced Listening UI with an empty live transcript).
+            if wake_paused && !turn_segment_has_speech && !heard_any_turn_speech {
                 turn_started_at = Instant::now();
-                push_pre_roll(&mut pre_roll, &tick_samples, pre_roll_cap);
-                continue;
+                last_speech_at = None;
             }
 
             if speech_active {
@@ -613,17 +616,38 @@ pub fn run_voice_worker(
                 // chunk so the Live transcript never looks stuck.
                 last_partial_len = turn_segment.len();
                 let pcm = Zeroizing::new(resample_linear(&turn_segment, sample_rate, SAMPLE_RATE));
-                if let Some(text) = turn_decoder.decode_clean(&context, &pcm)? {
-                    emit_partial(app, text)?;
+                match turn_decoder.decode_clean(&context, &pcm)? {
+                    Some(text) => {
+                        if whisper_verbose() {
+                            voice_log!(
+                                "partial chars={} samples={}",
+                                text.chars().count(),
+                                turn_segment.len()
+                            );
+                        }
+                        emit_partial(app, text)?;
+                    }
+                    None => {
+                        if whisper_verbose() {
+                            voice_log!(
+                                "partial empty/filtered samples={}",
+                                turn_segment.len()
+                            );
+                        }
+                    }
                 }
                 last_partial_at = Instant::now();
             }
 
-            let auto_end_silence = heard_any_turn_speech
+            // Do not auto-end while the UI still holds wake_paused and the user
+            // has not spoken yet — the follow-up window starts after the reply.
+            let auto_end_silence = !wake_paused
+                && heard_any_turn_speech
                 && !turn_segment_has_speech
                 && last_speech_at
                     .is_some_and(|t| t.elapsed() >= Duration::from_millis(TURN_AUTO_END_SILENCE_MS));
-            let idle_timeout = !heard_any_turn_speech
+            let idle_timeout = !wake_paused
+                && !heard_any_turn_speech
                 && !turn_segment_has_speech
                 && turn_started_at.elapsed() >= Duration::from_millis(TURN_IDLE_TIMEOUT_MS);
 
@@ -988,11 +1012,12 @@ mod tests {
     }
 
     #[test]
-    fn turn_mode_uses_the_product_prompt_and_auto_language() {
+    fn turn_mode_uses_the_product_prompt_and_pinned_english() {
         let settings = turn_decode_settings();
         assert_eq!(settings.initial_prompt, "AskOrAct clinical assistant.");
-        assert_eq!(settings.language, None);
-        assert!(!settings.single_segment);
+        // Short interim clips need a pinned language; auto-detect often returns empty.
+        assert_eq!(settings.language, Some("en"));
+        assert!(settings.single_segment);
     }
 
     #[test]
@@ -1006,7 +1031,8 @@ mod tests {
                 settings.no_speech_thold
             );
         }
-        assert!(wake_decode_settings(None).no_speech_thold <= turn_decode_settings().no_speech_thold);
+        // Turn interim decode is slightly more willing to keep quiet speech.
+        assert!(turn_decode_settings().no_speech_thold <= wake_decode_settings(None).no_speech_thold);
     }
 
     #[test]

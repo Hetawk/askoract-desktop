@@ -580,12 +580,14 @@ function handleVoiceLevel(levelUpdate: VoiceLevelUpdate) {
 
 function handleVoiceUpdate(update: VoiceUpdate) {
   if (update.partial) {
-    // Interim words for the chunk still being spoken: show them live, keep
-    // listening, and do not touch the final transcript.
+    // Interim words for the chunk still being spoken: show them live (and in
+    // the draft), keep listening, and leave finals to the completed segment.
     const interim = update.text ? stripTranscriptNoise(update.text) : "";
     if (interim && (state.value === "listening" || state.value === "requesting")) {
       state.value = "listening";
       partialText.value = interim;
+      const committed = transcriptText.value;
+      draftText.value = committed ? `${committed} ${interim}`.trim() : interim;
       scheduleSilenceEnd();
     }
     return;
@@ -598,6 +600,11 @@ function handleVoiceUpdate(update: VoiceUpdate) {
     prepareFreshTurn();
     errorMessage.value = "";
     wakeError.value = "";
+    // Native wake already opened MODE_TURN; clear any TTS/feedback pause so
+    // live partials are not discarded while the UI shows Listening.
+    if (nativeApp) {
+      void setWakePaused(false);
+    }
   }
 
   state.value = update.state;
@@ -658,6 +665,10 @@ function handleVoiceUpdate(update: VoiceUpdate) {
     });
     followUpListening.value = false;
     followUpCheckInOffered = false;
+    // Restore TTS/feedback pause for idle wake after an intentional capture.
+    if (nativeApp) {
+      void setWakePaused(wakePauseRequired.value);
+    }
 
     // Graceful close: real post-reply “thank you” / “that’s all” — no /v1/feedback.
     if (
@@ -1214,6 +1225,11 @@ async function startListening(opts: { fromWake?: boolean; fromFollowUp?: boolean
   state.value = "requesting";
   errorMessage.value = "";
   try {
+    // Force-unpause before capture so Talk-during-thinking / barge-in races do
+    // not leave the Rust worker discarding audio under wake_paused.
+    if (nativeApp) {
+      await setWakePaused(false);
+    }
     await startVoiceCapture();
     // Only clear after capture actually starts so a failed Talk keeps the draft.
     // Native wake already prepared via wakeTriggered.
@@ -1309,6 +1325,9 @@ async function stopListening() {
   state.value = "transcribing";
   try {
     await stopVoiceCapture();
+    if (nativeApp) {
+      await setWakePaused(wakePauseRequired.value);
+    }
   } catch {
     turnComplete.value = false;
     autoFeedbackPending = false;
