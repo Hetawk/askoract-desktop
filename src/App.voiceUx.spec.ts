@@ -331,7 +331,10 @@ describe("live voice feedback", () => {
     sendUpdate({ state: "idle", turnEnded: true });
     await flushPromises();
     expect(mocks.requestDemoFeedback).toHaveBeenCalledTimes(1);
-    expect(mocks.requestDemoFeedback).toHaveBeenCalledWith("What is happening now?");
+    expect(mocks.requestDemoFeedback).toHaveBeenCalledWith(
+      "What is happening now?",
+      "qwen3-8b",
+    );
 
     // Spurious empty re-wake must not POST the old draft again.
     sendUpdate({ state: "listening", wakeTriggered: true });
@@ -436,7 +439,10 @@ describe("multi-turn follow-up listening", () => {
     await flushPromises();
 
     expect(mocks.requestDemoFeedback).toHaveBeenCalledTimes(2);
-    expect(mocks.requestDemoFeedback).toHaveBeenLastCalledWith("And what about blood pressure?");
+    expect(mocks.requestDemoFeedback).toHaveBeenLastCalledWith(
+      "And what about blood pressure?",
+      "qwen3-8b",
+    );
     expect(wrapper.get('[data-testid="transcript-history"]').text()).toContain(
       "What is happening now?",
     );

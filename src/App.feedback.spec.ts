@@ -65,6 +65,11 @@ describe("auto feedback request lifecycle", () => {
   beforeEach(() => {
     vi.clearAllMocks();
     sendVoiceUpdate = undefined;
+    try {
+      localStorage.removeItem("askoract.desktop.chatModel");
+    } catch {
+      // Storage is unavailable in some test runtimes.
+    }
     mocks.checkDemoApi.mockResolvedValue(true);
     mocks.hasLocalWhisperModel.mockResolvedValue(true);
     mocks.isBrowserVoiceCaptureLimited.mockReturnValue(false);
