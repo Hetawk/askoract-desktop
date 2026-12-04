@@ -6,6 +6,7 @@ export interface DemoFeedbackResult {
 }
 
 const API_BASE_URL = "http://127.0.0.1:8765";
+const FEEDBACK_REQUEST_TIMEOUT_MS = 35_000;
 
 export async function checkDemoApi(): Promise<boolean> {
   try {
@@ -22,7 +23,9 @@ export async function checkDemoApi(): Promise<boolean> {
       "ok" in payload &&
       payload.ok === true &&
       "clinical_readiness" in payload &&
-      payload.clinical_readiness === false
+      payload.clinical_readiness === false &&
+      "feedback_model_selection_supported" in payload &&
+      payload.feedback_model_selection_supported === true
     );
   } catch {
     return false;
@@ -33,6 +36,12 @@ export async function requestDemoFeedback(
   transcript: string,
   model: ChatModel,
 ): Promise<DemoFeedbackResult> {
+  if (!(await checkDemoApi())) {
+    throw new Error(
+      "The local API is unavailable or outdated and cannot honor the selected model. Restart the AskOrAct API before sending this turn; no transcript was sent.",
+    );
+  }
+
   let response: Response;
   try {
     response = await fetch(`${API_BASE_URL}/v1/feedback`, {
@@ -43,8 +52,14 @@ export async function requestDemoFeedback(
         confirmed_non_sensitive: true,
         model,
       }),
+      signal: AbortSignal.timeout(FEEDBACK_REQUEST_TIMEOUT_MS),
     });
-  } catch {
+  } catch (error) {
+    if (error instanceof Error && error.name === "TimeoutError") {
+      throw new Error(
+        "The feedback request timed out. Check the Spark connection and try again.",
+      );
+    }
     throw new Error("Could not connect to the local AskOrAct feedback service.");
   }
 
@@ -84,6 +99,12 @@ export async function requestDemoFeedback(
     typeof payload.model !== "string"
   ) {
     throw new Error("The feedback service returned an invalid response.");
+  }
+
+  if (model !== "configured" && payload.model !== model) {
+    throw new Error(
+      `The selected model was ${model}, but the local API reported ${payload.model}. Restart the AskOrAct API before retrying.`,
+    );
   }
 
   return { feedback: payload.feedback, model: payload.model };

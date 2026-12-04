@@ -93,7 +93,10 @@ import {
   isWakeSpeechAvailable,
   WakePhraseListener,
 } from "./services/wakePhrase";
-import { resolveAgentUiStatus } from "./types/agentStatus";
+import {
+  FEEDBACK_RESEARCHING_AFTER_MS,
+  resolveAgentUiStatus,
+} from "./types/agentStatus";
 import type {
   AudioDiagnostics,
   TranscriptEntry,
@@ -211,7 +214,6 @@ let wakeListener: WakePhraseListener | null = null;
 let feedbackRequestId = 0;
 let autoFeedbackPending = false;
 let followUpCheckInOffered = false;
-let feedbackStartedAt = 0;
 /** Auto-speak first; open follow-up capture when TTS ends or barge-in starts. */
 let pendingFollowUpAfterSpeak = false;
 
@@ -414,20 +416,19 @@ function clearFollowUpCheckInTimer() {
 
 function clearFeedbackElapsedTimer() {
   if (feedbackElapsedTimer !== undefined) {
-    window.clearInterval(feedbackElapsedTimer);
+    window.clearTimeout(feedbackElapsedTimer);
     feedbackElapsedTimer = undefined;
   }
   feedbackElapsedMs.value = 0;
-  feedbackStartedAt = 0;
 }
 
 function startFeedbackElapsedTimer() {
   clearFeedbackElapsedTimer();
-  feedbackStartedAt = Date.now();
   feedbackElapsedMs.value = 0;
-  feedbackElapsedTimer = window.setInterval(() => {
-    feedbackElapsedMs.value = Date.now() - feedbackStartedAt;
-  }, 250);
+  feedbackElapsedTimer = window.setTimeout(() => {
+    feedbackElapsedMs.value = FEEDBACK_RESEARCHING_AFTER_MS;
+    feedbackElapsedTimer = undefined;
+  }, FEEDBACK_RESEARCHING_AFTER_MS);
 }
 
 function scheduleSilenceEnd() {

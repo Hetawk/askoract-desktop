@@ -142,13 +142,27 @@ function tcpPortListening(host, port, timeoutMs = 500) {
   });
 }
 
+export function classifyApiHealth(response) {
+  if (
+    !response.ok ||
+    response.statusCode < 200 ||
+    response.statusCode >= 300 ||
+    !/"ok"\s*:\s*true/.test(response.body) ||
+    !/"clinical_readiness"\s*:\s*false/.test(response.body)
+  ) {
+    return "unavailable";
+  }
+  return /"feedback_model_selection_supported"\s*:\s*true/.test(response.body)
+    ? "ready"
+    : "outdated";
+}
+
+function localApiStatus() {
+  return httpGetText(HEALTH_URL, 1000).then(classifyApiHealth);
+}
+
 export function apiIsReady() {
-  return httpGetText(HEALTH_URL, 1000).then(
-    (res) =>
-      res.ok &&
-      /"ok"\s*:\s*true/.test(res.body) &&
-      /"clinical_readiness"\s*:\s*false/.test(res.body),
-  );
+  return localApiStatus().then((status) => status === "ready");
 }
 
 /**
@@ -385,8 +399,14 @@ async function runDev(args) {
   }
 
   let startedOwnedBackend = false;
-  if (await apiIsReady()) {
+  const existingApiStatus = await localApiStatus();
+  if (existingApiStatus === "ready") {
     console.log("Reusing the local AskOrAct feedback API (http://127.0.0.1:8765).");
+  } else if (existingApiStatus === "outdated") {
+    console.error(
+      "An older AskOrAct API is using port 8765 and does not support model selection. Stop that API process, then relaunch; this app will not send a transcript to it.",
+    );
+    process.exit(1);
   } else {
     console.log("Starting the local AskOrAct feedback API...");
     startBackend();

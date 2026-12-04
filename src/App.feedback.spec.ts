@@ -159,6 +159,37 @@ describe("auto feedback request lifecycle", () => {
     );
   });
 
+  it("keeps advanced settings usable while feedback is pending", async () => {
+    let finishRequest:
+      | ((result: { feedback: string; model: string }) => void)
+      | undefined;
+    mocks.requestDemoFeedback.mockReturnValue(
+      new Promise<{ feedback: string; model: string }>((resolve) => {
+        finishRequest = resolve;
+      }),
+    );
+
+    const wrapper = mountWithI18n(App);
+    await flushPromises();
+    await completeTurnWithTranscript(
+      wrapper,
+      "Please clarify this referral question for the team.",
+    );
+    expect(mocks.requestDemoFeedback).toHaveBeenCalledTimes(1);
+
+    await wrapper.get('[data-testid="advanced-settings-toggle"]').trigger("click");
+    const modelSelect = wrapper.get('[data-testid="chat-model"]');
+    await modelSelect.setValue("qwen3-32b");
+
+    expect(wrapper.get('[data-testid="advanced-settings-toggle"]').attributes("aria-expanded")).toBe(
+      "true",
+    );
+    expect((modelSelect.element as HTMLSelectElement).value).toBe("qwen3-32b");
+
+    finishRequest?.({ feedback: "Synthetic response.", model: "qwen3-8b" });
+    await flushPromises();
+  });
+
   it("queues stray transcript chunks while a response is in progress", async () => {
     let finishRequest:
       | ((result: { feedback: string; model: string }) => void)

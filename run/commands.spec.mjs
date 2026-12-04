@@ -4,12 +4,37 @@ import { describe, expect, it } from "vitest";
 import {
   buildCaptureSurfaceEnv,
   buildTauriReuseViteConfig,
+  classifyApiHealth,
   decideFrontend,
   inspectVitePort,
   parseArgv,
 } from "./commands.mjs";
 
 describe("run/commands orchestrator logic", () => {
+  it("only reuses APIs that advertise selected-model routing", () => {
+    expect(
+      classifyApiHealth({
+        ok: true,
+        statusCode: 200,
+        body: JSON.stringify({
+          ok: true,
+          clinical_readiness: false,
+          feedback_model_selection_supported: true,
+        }),
+      }),
+    ).toBe("ready");
+    expect(
+      classifyApiHealth({
+        ok: true,
+        statusCode: 200,
+        body: JSON.stringify({ ok: true, clinical_readiness: false }),
+      }),
+    ).toBe("outdated");
+    expect(
+      classifyApiHealth({ ok: true, statusCode: 503, body: '{"ok":true}' }),
+    ).toBe("unavailable");
+  });
+
   it("parses unified ./commands subcommands and flags", () => {
     expect(parseArgv([])).toEqual({ command: "dev", forward: [] });
     expect(parseArgv(["--web"])).toEqual({ command: "dev", forward: ["--web"] });
