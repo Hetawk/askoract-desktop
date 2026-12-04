@@ -5,6 +5,11 @@ on:
     tags:
       - "v*"
   workflow_dispatch:
+    inputs:
+      release_tag:
+        description: Existing version tag to build and publish
+        required: true
+        type: string
 
 permissions:
   contents: read
@@ -15,6 +20,8 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.inputs.release_tag || github.ref }}
 
       - uses: actions/setup-node@v4
         with:
@@ -30,6 +37,8 @@ jobs:
           fi
 
       - run: node scripts/check-release-version.mjs
+        env:
+          GITHUB_REF_NAME: ${{ github.event.inputs.release_tag || github.ref_name }}
 
   build:
     name: Build ${{ matrix.platform }}
@@ -80,6 +89,8 @@ jobs:
               src-tauri/target/aarch64-unknown-linux-gnu/release/bundle/appimage/*.AppImage*
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.inputs.release_tag || github.ref }}
 
       - uses: actions/setup-node@v4
         with:
@@ -135,6 +146,8 @@ jobs:
       contents: write
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.inputs.release_tag || github.ref }}
 
       - uses: actions/setup-node@v4
         with:
@@ -148,14 +161,15 @@ jobs:
       - name: Prepare release files and updater manifest
         run: node scripts/prepare-release-assets.mjs release-artifacts release-assets
         env:
-          GITHUB_REF_NAME: ${{ github.ref_name }}
+          GITHUB_REF_NAME: ${{ github.event.inputs.release_tag || github.ref_name }}
 
       - uses: softprops/action-gh-release@v2
         with:
-          name: AskOrAct Desktop ${{ github.ref_name }}
+          tag_name: ${{ github.event.inputs.release_tag || github.ref_name }}
+          name: AskOrAct Desktop ${{ github.event.inputs.release_tag || github.ref_name }}
           body_path: RELEASE_NOTES.md
           generate_release_notes: true
-          prerelease: ${{ contains(github.ref_name, '-') }}
+          prerelease: ${{ contains(github.event.inputs.release_tag || github.ref_name, '-') }}
           files: release-assets/*
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
