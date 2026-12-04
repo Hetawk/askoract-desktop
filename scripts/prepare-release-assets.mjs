@@ -8,7 +8,7 @@ if (!artifactRoot || !outputRoot) {
   throw new Error("Usage: node scripts/prepare-release-assets.mjs <artifact-root> <output-root>");
 }
 
-const tag = process.env.GITHUB_REF_NAME;
+const tag = process.env.ASKORACT_RELEASE_TAG || process.env.GITHUB_REF_NAME;
 const version = tag?.match(/^v(\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?)$/)?.[1];
 if (!version) {
   throw new Error("Release tags must use vMAJOR.MINOR.PATCH, optionally followed by a prerelease suffix.");

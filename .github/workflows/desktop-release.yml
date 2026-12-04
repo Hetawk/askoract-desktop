@@ -21,7 +21,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: ${{ github.event.inputs.release_tag || github.ref }}
+          ref: ${{ github.event.inputs.release_tag && github.sha || github.ref }}
 
       - uses: actions/setup-node@v4
         with:
@@ -38,7 +38,7 @@ jobs:
 
       - run: node scripts/check-release-version.mjs
         env:
-          GITHUB_REF_NAME: ${{ github.event.inputs.release_tag || github.ref_name }}
+          ASKORACT_RELEASE_TAG: ${{ github.event.inputs.release_tag || github.ref_name }}
 
   build:
     name: Build ${{ matrix.platform }}
@@ -90,7 +90,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: ${{ github.event.inputs.release_tag || github.ref }}
+          ref: ${{ github.event.inputs.release_tag && github.sha || github.ref }}
 
       - uses: actions/setup-node@v4
         with:
@@ -161,7 +161,7 @@ jobs:
       - name: Prepare release files and updater manifest
         run: node scripts/prepare-release-assets.mjs release-artifacts release-assets
         env:
-          GITHUB_REF_NAME: ${{ github.event.inputs.release_tag || github.ref_name }}
+          ASKORACT_RELEASE_TAG: ${{ github.event.inputs.release_tag || github.ref_name }}
 
       - uses: softprops/action-gh-release@v2
         with:

@@ -1,6 +1,6 @@
 import { readFile } from "node:fs/promises";
 
-const tag = process.env.GITHUB_REF_NAME;
+const tag = process.env.ASKORACT_RELEASE_TAG || process.env.GITHUB_REF_NAME;
 const version = tag?.match(/^v(\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?)$/)?.[1];
 
 if (!version) {
