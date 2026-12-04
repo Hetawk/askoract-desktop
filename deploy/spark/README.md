@@ -11,9 +11,10 @@ installation:
 
 ```sh
 mkdir -p ~/venvs ~/services/askoract-models ~/.config/systemd/user
-python3 -m venv --system-site-packages ~/venvs/askoract-voice
+~/miniconda3/bin/python -m venv --system-site-packages ~/venvs/askoract-voice
 ~/venvs/askoract-voice/bin/python -m pip install \
   'kokoro==0.7.4' soundfile 'spacy==3.8.18' 'misaki[zh]'
+~/venvs/askoract-voice/bin/python -m spacy download en_core_web_sm
 ```
 
 Copy `scripts/spark_voice_service.py` into
@@ -31,9 +32,9 @@ remaining capacity leaves room for Whisper Base and Kokoro. Keep the 1,024-token
 context and single sequence caps unless the Spark memory budget is deliberately
 retested.
 
-User services start while the `ci2p` user manager is active. To start them
-automatically at boot without an interactive login, enable user lingering from
-an administrator shell:
+User services start while the `ci2p` user manager is active. To keep them
+running after logout and start them at boot, enable user lingering from an
+administrator shell:
 
 ```sh
 sudo loginctl enable-linger ci2p
@@ -45,6 +46,10 @@ with bounded backoff after a network change. Its target is
 `ASKORACT_SPARK_SSH_TARGET=askoract` (override the alias in `desktop/.env` if
 needed). No Spark port needs to be exposed publicly.
 
-The current desktop UI routes Qwen requests to Spark, but Spark Whisper and
-Kokoro controls remain disabled until native capture and playback routing are
-integrated. The voice service may be installed and tested independently.
+The desktop discovers Spark Whisper Base and Kokoro through the private SSH
+tunnel. Selecting Spark Whisper routes user-turn audio to the server; local
+Whisper Tiny remains the wake-word detector and an available manual fallback.
+Selecting Kokoro sends reply text for synthesis and plays the returned audio.
+System speech remains available as a separate fallback. Voice audio and text
+stay on the loopback-forwarded SSH connection; the Spark model ports must not
+be exposed publicly.

@@ -7,10 +7,18 @@ use std::sync::{
     atomic::{AtomicBool, AtomicU8, Ordering},
 };
 
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Emitter, Manager, State};
+use std::time::Duration;
 
 use capture::{MODE_TURN, MODE_WAKE};
+
+pub const SPEECH_INPUT_TINY: u8 = 0;
+pub const SPEECH_INPUT_SPARK: u8 = 1;
+pub const SPEECH_LANGUAGE_EN: u8 = 0;
+pub const SPEECH_LANGUAGE_FR: u8 = 1;
+pub const SPEECH_LANGUAGE_ZH: u8 = 2;
+const SPARK_VOICE_BASE_URL: &str = "http://127.0.0.1:18802";
 
 pub struct WorkerControl {
     pub mode: AtomicU8,
@@ -18,16 +26,26 @@ pub struct WorkerControl {
     pub keep_wake_alive: AtomicBool,
     pub shutdown: AtomicBool,
     pub wake_phrase: Mutex<String>,
+    pub speech_input_model: Arc<AtomicU8>,
+    pub speech_language: Arc<AtomicU8>,
 }
 
 impl WorkerControl {
-    fn new(initial_mode: u8, keep_wake_alive: bool, wake_phrase: String) -> Self {
+    fn new(
+        initial_mode: u8,
+        keep_wake_alive: bool,
+        wake_phrase: String,
+        speech_input_model: Arc<AtomicU8>,
+        speech_language: Arc<AtomicU8>,
+    ) -> Self {
         Self {
             mode: AtomicU8::new(initial_mode),
             wake_paused: AtomicBool::new(false),
             keep_wake_alive: AtomicBool::new(keep_wake_alive),
             shutdown: AtomicBool::new(false),
             wake_phrase: Mutex::new(wake_phrase),
+            speech_input_model,
+            speech_language,
         }
     }
 }
@@ -38,6 +56,8 @@ pub struct VoiceCaptureState {
     last_error: Arc<Mutex<Option<String>>>,
     device_name: Arc<Mutex<Option<String>>>,
     wake_status: Arc<Mutex<String>>,
+    speech_input_model: Arc<AtomicU8>,
+    speech_language: Arc<AtomicU8>,
 }
 
 impl Default for VoiceCaptureState {
@@ -47,6 +67,8 @@ impl Default for VoiceCaptureState {
             last_error: Arc::new(Mutex::new(None)),
             device_name: Arc::new(Mutex::new(None)),
             wake_status: Arc::new(Mutex::new("stopped".to_owned())),
+            speech_input_model: Arc::new(AtomicU8::new(SPEECH_INPUT_TINY)),
+            speech_language: Arc::new(AtomicU8::new(SPEECH_LANGUAGE_EN)),
         }
     }
 }
@@ -228,6 +250,159 @@ fn model_path(app: &AppHandle) -> Result<std::path::PathBuf, String> {
     Ok(path)
 }
 
+#[derive(Clone, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SparkVoice {
+    pub id: String,
+    pub language: String,
+}
+
+#[derive(Deserialize)]
+struct SparkVoiceModelsResponse {
+    speech_to_text: String,
+    text_to_speech: String,
+    voices: Vec<SparkVoice>,
+}
+
+#[derive(Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SparkVoiceModels {
+    pub speech_to_text: String,
+    pub text_to_speech: String,
+    pub voices: Vec<SparkVoice>,
+}
+
+#[tauri::command]
+pub async fn get_spark_voice_models() -> Result<SparkVoiceModels, String> {
+    tauri::async_runtime::spawn_blocking(|| {
+        let client = reqwest::blocking::Client::builder()
+            .connect_timeout(Duration::from_secs(3))
+            .timeout(Duration::from_secs(5))
+            .build()
+            .map_err(|_| "spark_voice_client_failed".to_owned())?;
+        let response = client
+            .get(format!("{SPARK_VOICE_BASE_URL}/v1/models"))
+            .send()
+            .map_err(|error| {
+                if error.is_timeout() {
+                    "spark_voice_timeout".to_owned()
+                } else {
+                    "spark_voice_unavailable".to_owned()
+                }
+            })?
+            .error_for_status()
+            .map_err(|_| "spark_voice_unavailable".to_owned())?;
+        let body = response
+            .bytes()
+            .map_err(|_| "spark_voice_invalid_response".to_owned())?;
+        let models: SparkVoiceModelsResponse = serde_json::from_slice(&body)
+            .map_err(|_| "spark_voice_invalid_response".to_owned())?;
+        Ok(SparkVoiceModels {
+            speech_to_text: models.speech_to_text,
+            text_to_speech: models.text_to_speech,
+            voices: models.voices,
+        })
+    })
+    .await
+    .map_err(|_| "spark_voice_worker_failed".to_owned())?
+}
+
+#[tauri::command]
+pub async fn synthesize_spark_speech(text: String, voice: String) -> Result<Vec<u8>, String> {
+    if text.trim().is_empty() || text.chars().count() > 4_000 {
+        return Err("spark_speech_text_invalid".to_owned());
+    }
+
+    tauri::async_runtime::spawn_blocking(move || {
+        let body = serde_json::to_vec(&serde_json::json!({ "text": text, "voice": voice }))
+            .map_err(|_| "spark_speech_request_invalid".to_owned())?;
+        let client = reqwest::blocking::Client::builder()
+            .connect_timeout(Duration::from_secs(5))
+            .timeout(Duration::from_secs(90))
+            .build()
+            .map_err(|_| "spark_voice_client_failed".to_owned())?;
+        let response = client
+            .post(format!("{SPARK_VOICE_BASE_URL}/v1/audio/speech"))
+            .header("Content-Type", "application/json")
+            .body(body)
+            .send()
+            .map_err(|error| {
+                if error.is_timeout() {
+                    "spark_speech_timeout".to_owned()
+                } else {
+                    "spark_voice_unavailable".to_owned()
+                }
+            })?
+            .error_for_status()
+            .map_err(|_| "spark_speech_failed".to_owned())?;
+        let is_wav = response
+            .headers()
+            .get(reqwest::header::CONTENT_TYPE)
+            .and_then(|value| value.to_str().ok())
+            .is_some_and(|value| value.starts_with("audio/wav"));
+        if !is_wav {
+            return Err("spark_speech_invalid_response".to_owned());
+        }
+        let bytes = response
+            .bytes()
+            .map_err(|_| "spark_speech_invalid_response".to_owned())?;
+        if bytes.is_empty() || bytes.len() > 8 * 1024 * 1024 {
+            return Err("spark_speech_invalid_response".to_owned());
+        }
+        Ok(bytes.to_vec())
+    })
+    .await
+    .map_err(|_| "spark_voice_worker_failed".to_owned())?
+}
+
+fn speech_input_model_code(value: &str) -> Result<u8, String> {
+    match value {
+        "whisper-tiny" => Ok(SPEECH_INPUT_TINY),
+        "whisper-base-spark" => Ok(SPEECH_INPUT_SPARK),
+        _ => Err("speech_input_model_invalid".to_owned()),
+    }
+}
+
+fn speech_language_code(value: &str) -> Result<u8, String> {
+    match value {
+        "en" => Ok(SPEECH_LANGUAGE_EN),
+        "fr" => Ok(SPEECH_LANGUAGE_FR),
+        "zh-CN" => Ok(SPEECH_LANGUAGE_ZH),
+        _ => Err("speech_language_invalid".to_owned()),
+    }
+}
+
+fn set_speech_preferences(
+    state: &VoiceCaptureState,
+    speech_input_model: Option<&str>,
+    speech_language: Option<&str>,
+) -> Result<(), String> {
+    let model = speech_input_model
+        .map(speech_input_model_code)
+        .transpose()?
+        .unwrap_or_else(|| state.speech_input_model.load(Ordering::Acquire));
+    let language = speech_language
+        .map(speech_language_code)
+        .transpose()?
+        .unwrap_or_else(|| state.speech_language.load(Ordering::Acquire));
+    state.speech_input_model.store(model, Ordering::Release);
+    state.speech_language.store(language, Ordering::Release);
+    Ok(())
+}
+
+#[tauri::command]
+pub fn set_speech_input_preferences(
+    state: State<'_, VoiceCaptureState>,
+    speech_input_model: String,
+    speech_language: String,
+) -> Result<(), String> {
+    set_speech_preferences(
+        &state,
+        Some(&speech_input_model),
+        Some(&speech_language),
+    )
+}
+
 fn spawn_worker(
     app: AppHandle,
     state: &VoiceCaptureState,
@@ -317,6 +492,8 @@ pub fn start_wake_listening(
     app: AppHandle,
     state: State<'_, VoiceCaptureState>,
     wake_phrase: Option<String>,
+    speech_input_model: Option<String>,
+    speech_language: Option<String>,
 ) -> Result<(), String> {
     let model_path = model_path(&app)?;
     if !model::is_model_file_present(&model_path) {
@@ -325,6 +502,11 @@ pub fn start_wake_listening(
         }
         return Err("model_missing".to_owned());
     }
+    set_speech_preferences(
+        &state,
+        speech_input_model.as_deref(),
+        speech_language.as_deref(),
+    )?;
 
     let phrase = wake_phrase
         .map(|s| s.trim().to_owned())
@@ -346,7 +528,13 @@ pub fn start_wake_listening(
         }
     }
 
-    let control = Arc::new(WorkerControl::new(MODE_WAKE, true, phrase));
+    let control = Arc::new(WorkerControl::new(
+        MODE_WAKE,
+        true,
+        phrase,
+        Arc::clone(&state.speech_input_model),
+        Arc::clone(&state.speech_language),
+    ));
     *current = Some(Arc::clone(&control));
     drop(current);
 
@@ -385,11 +573,18 @@ pub fn set_wake_paused(state: State<'_, VoiceCaptureState>, paused: bool) -> Res
 pub fn start_voice_capture(
     app: AppHandle,
     state: State<'_, VoiceCaptureState>,
+    speech_input_model: Option<String>,
+    speech_language: Option<String>,
 ) -> Result<(), String> {
     let model_path = model_path(&app)?;
     if !model::is_model_file_present(&model_path) {
         return Err("model_missing".to_owned());
     }
+    set_speech_preferences(
+        &state,
+        speech_input_model.as_deref(),
+        speech_language.as_deref(),
+    )?;
 
     let mut current = state
         .worker
@@ -412,6 +607,8 @@ pub fn start_voice_capture(
         MODE_TURN,
         false,
         filter::DEFAULT_WAKE_PHRASE.to_owned(),
+        Arc::clone(&state.speech_input_model),
+        Arc::clone(&state.speech_language),
     ));
     *current = Some(Arc::clone(&control));
     drop(current);
@@ -570,7 +767,24 @@ pub(super) fn emit_turn_ended(app: &AppHandle) -> Result<(), &'static str> {
 
 #[cfg(test)]
 mod tests {
-    use super::privacy_settings_uri;
+    use super::{
+        SPEECH_INPUT_SPARK, SPEECH_INPUT_TINY, SPEECH_LANGUAGE_EN, SPEECH_LANGUAGE_FR,
+        SPEECH_LANGUAGE_ZH, privacy_settings_uri, speech_input_model_code, speech_language_code,
+    };
+
+    #[test]
+    fn speech_preferences_accept_only_supported_models_and_languages() {
+        assert_eq!(speech_input_model_code("whisper-tiny"), Ok(SPEECH_INPUT_TINY));
+        assert_eq!(
+            speech_input_model_code("whisper-base-spark"),
+            Ok(SPEECH_INPUT_SPARK)
+        );
+        assert!(speech_input_model_code("unknown").is_err());
+        assert_eq!(speech_language_code("en"), Ok(SPEECH_LANGUAGE_EN));
+        assert_eq!(speech_language_code("fr"), Ok(SPEECH_LANGUAGE_FR));
+        assert_eq!(speech_language_code("zh-CN"), Ok(SPEECH_LANGUAGE_ZH));
+        assert!(speech_language_code("de").is_err());
+    }
 
     #[test]
     fn privacy_settings_allows_only_camera_and_microphone() {

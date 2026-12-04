@@ -11,6 +11,8 @@ import {
   installWhisperModel,
   type WhisperModelStatus,
 } from "./whisperModel";
+import type { SpeechInputModel } from "./modelPreferences";
+import type { SpeechLanguage } from "./speechLanguage";
 
 export async function subscribeToVoiceUpdates(
   onUpdate: (update: VoiceUpdate) => void,
@@ -43,19 +45,41 @@ export async function subscribeToVoiceHeard(
   return listen<VoiceHeardEvent>("voice-heard", (event) => onHeard(event.payload));
 }
 
-export async function startVoiceCapture(): Promise<void> {
+export async function startVoiceCapture(
+  speechInputModel: SpeechInputModel = "whisper-tiny",
+  speechLanguage: SpeechLanguage = "en",
+): Promise<void> {
   if (!isTauri()) {
     throw new Error("desktop_only");
   }
-  await invoke("start_voice_capture");
+  await invoke("start_voice_capture", { speechInputModel, speechLanguage });
 }
 
-export async function startWakeListening(wakePhrase?: string): Promise<void> {
+export async function startWakeListening(
+  wakePhrase?: string,
+  speechInputModel: SpeechInputModel = "whisper-tiny",
+  speechLanguage: SpeechLanguage = "en",
+): Promise<void> {
   if (!isTauri()) {
     return;
   }
   await invoke("start_wake_listening", {
     wakePhrase: wakePhrase ?? null,
+    speechInputModel,
+    speechLanguage,
+  });
+}
+
+export async function setSpeechInputPreferences(
+  speechInputModel: SpeechInputModel,
+  speechLanguage: SpeechLanguage,
+): Promise<void> {
+  if (!isTauri()) {
+    return;
+  }
+  await invoke("set_speech_input_preferences", {
+    speechInputModel,
+    speechLanguage,
   });
 }
 

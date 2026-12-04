@@ -3,7 +3,7 @@ use std::{
     path::Path,
     sync::{
         Arc, Mutex,
-        atomic::{AtomicBool, Ordering},
+        atomic::{AtomicBool, AtomicU8, Ordering},
     },
     thread,
     time::{Duration, Instant},
@@ -17,8 +17,9 @@ use whisper_rs::{FullParams, SamplingStrategy, WhisperContext, WhisperContextPar
 use zeroize::Zeroizing;
 
 use super::{
-    AudioProbe, WorkerControl, emit_heard, emit_level, emit_partial, emit_state, emit_transcript,
-    emit_turn_ended, emit_wake_triggered,
+    AudioProbe, SPEECH_INPUT_SPARK, SPEECH_LANGUAGE_EN, SPEECH_LANGUAGE_FR, SPEECH_LANGUAGE_ZH,
+    SPARK_VOICE_BASE_URL, WorkerControl, emit_heard, emit_level, emit_partial, emit_state,
+    emit_transcript, emit_turn_ended, emit_wake_triggered,
     filter::{
         VadGate, clean_whisper_text, is_prompt_echo, match_wake_phrase, rms_to_meter_level,
         sanitize_heard_hint, wake_segment_worth_decoding,
@@ -287,6 +288,7 @@ pub fn run_voice_worker(
     .map_err(|_| "model_load_failed")?;
     let mut wake_decoder = WakeDecoder::default();
     let mut turn_decoder = TurnDecoder::new();
+    let mut spark_client = None;
     voice_log!("worker started mode={}", if initial_mode == MODE_TURN { "turn" } else { "wake" });
 
     let max_queued_samples = sample_rate as usize * MAX_QUEUED_SECONDS;
@@ -407,6 +409,9 @@ pub fn run_voice_worker(
                 turn_segment_has_speech,
                 turn_min_samples,
                 sample_rate,
+                &control.speech_input_model,
+                &control.speech_language,
+                &mut spark_client,
             )?;
             turn_segment_has_speech = false;
             turn_silence_ticks = 0;
@@ -606,8 +611,18 @@ pub fn run_voice_worker(
                 turn_segment_has_speech = false;
                 turn_silence_ticks = 0;
                 last_partial_len = 0;
-                transcribe_turn_chunk(app, &context, &mut turn_decoder, &segment, sample_rate)?;
+                transcribe_turn_chunk(
+                    app,
+                    &context,
+                    &mut turn_decoder,
+                    &segment,
+                    sample_rate,
+                    &control.speech_input_model,
+                    &control.speech_language,
+                    &mut spark_client,
+                )?;
             } else if turn_segment_has_speech
+                && control.speech_input_model.load(Ordering::Acquire) != SPEECH_INPUT_SPARK
                 && turn_segment.len() >= partial_min_samples
                 && turn_segment.len() >= last_partial_len + partial_growth_samples
                 && last_partial_at.elapsed() >= Duration::from_millis(PARTIAL_INTERVAL_MS)
@@ -660,6 +675,9 @@ pub fn run_voice_worker(
                     turn_segment_has_speech,
                     turn_min_samples,
                     sample_rate,
+                    &control.speech_input_model,
+                    &control.speech_language,
+                    &mut spark_client,
                 )?;
                 turn_segment_has_speech = false;
                 turn_silence_ticks = 0;
@@ -691,6 +709,9 @@ pub fn run_voice_worker(
             turn_segment_has_speech,
             turn_min_samples,
             sample_rate,
+            &control.speech_input_model,
+            &control.speech_language,
+            &mut spark_client,
         );
     }
 
@@ -707,11 +728,23 @@ fn finish_turn(
     turn_segment_has_speech: bool,
     min_samples: usize,
     sample_rate: u32,
+    speech_input_model: &AtomicU8,
+    speech_language: &AtomicU8,
+    spark_client: &mut Option<reqwest::blocking::Client>,
 ) -> Result<(), &'static str> {
     let remaining = Zeroizing::new(std::mem::take(&mut **turn_segment));
     if turn_segment_has_speech && remaining.len() >= min_samples {
         emit_state(app, "transcribing")?;
-        transcribe_turn_chunk(app, context, decoder, &remaining, sample_rate)?;
+        transcribe_turn_chunk(
+            app,
+            context,
+            decoder,
+            &remaining,
+            sample_rate,
+            speech_input_model,
+            speech_language,
+            spark_client,
+        )?;
     }
     emit_turn_ended(app)
 }
@@ -724,13 +757,88 @@ fn transcribe_turn_chunk(
     decoder: &mut TurnDecoder,
     samples: &[f32],
     sample_rate: u32,
+    speech_input_model: &AtomicU8,
+    speech_language: &AtomicU8,
+    spark_client: &mut Option<reqwest::blocking::Client>,
 ) -> Result<(), &'static str> {
     let pcm = Zeroizing::new(resample_linear(samples, sample_rate, SAMPLE_RATE));
-    match decoder.decode_clean(context, &pcm)? {
+    let transcript = if speech_input_model.load(Ordering::Acquire) == SPEECH_INPUT_SPARK {
+        emit_state(app, "transcribing")?;
+        transcribe_spark_whisper(&pcm, speech_language.load(Ordering::Acquire), spark_client)?
+    } else {
+        decoder.decode_clean(context, &pcm)?
+    };
+    match transcript {
         Some(clean) => emit_transcript(app, clean)?,
         None => emit_state(app, "listening")?,
     }
     Ok(())
+}
+
+fn transcribe_spark_whisper(
+    pcm: &[f32],
+    language: u8,
+    client: &mut Option<reqwest::blocking::Client>,
+) -> Result<Option<String>, &'static str> {
+    let language = match language {
+        SPEECH_LANGUAGE_EN => "en",
+        SPEECH_LANGUAGE_FR => "fr",
+        SPEECH_LANGUAGE_ZH => "zh-CN",
+        _ => return Err("speech_language_invalid"),
+    };
+    if pcm.is_empty() || pcm.len() > SAMPLE_RATE as usize * 30 {
+        return Err("spark_whisper_audio_invalid");
+    }
+
+    if client.is_none() {
+        *client = Some(
+            reqwest::blocking::Client::builder()
+                .connect_timeout(Duration::from_secs(5))
+                .timeout(Duration::from_secs(60))
+                .build()
+                .map_err(|_| "spark_whisper_unavailable")?,
+        );
+    }
+    let client = client.as_ref().ok_or("spark_whisper_unavailable")?;
+    let audio = encode_spark_audio(pcm);
+
+    let response = client
+        .post(format!("{SPARK_VOICE_BASE_URL}/v1/audio/transcriptions"))
+        .header("Content-Type", "application/octet-stream")
+        .header("X-Speech-Language", language)
+        .body(audio.to_vec())
+        .send()
+        .map_err(|error| {
+            if error.is_timeout() {
+                "spark_whisper_timeout"
+            } else {
+                "spark_whisper_unavailable"
+            }
+        })?;
+    if !response.status().is_success() {
+        return Err("spark_whisper_failed");
+    }
+    let body = response
+        .bytes()
+        .map_err(|_| "spark_whisper_invalid_response")?;
+    if body.len() > 16_384 {
+        return Err("spark_whisper_invalid_response");
+    }
+    let payload: serde_json::Value =
+        serde_json::from_slice(&body).map_err(|_| "spark_whisper_invalid_response")?;
+    let text = payload
+        .get("text")
+        .and_then(serde_json::Value::as_str)
+        .ok_or("spark_whisper_invalid_response")?;
+    Ok(clean_whisper_text(text))
+}
+
+fn encode_spark_audio(pcm: &[f32]) -> Zeroizing<Vec<u8>> {
+    let mut audio = Zeroizing::new(Vec::with_capacity(pcm.len() * 4));
+    for sample in pcm {
+        audio.extend_from_slice(&sample.to_le_bytes());
+    }
+    audio
 }
 
 fn push_pre_roll(pre_roll: &mut VecDeque<f32>, samples: &[f32], capacity: usize) {
@@ -991,6 +1099,15 @@ pub fn evaluate_pcm_wake_or_turn(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn spark_audio_payload_uses_little_endian_float32_samples() {
+        let payload = encode_spark_audio(&[0.5, -0.25]);
+        let mut expected = Vec::new();
+        expected.extend_from_slice(&0.5f32.to_le_bytes());
+        expected.extend_from_slice(&(-0.25f32).to_le_bytes());
+        assert_eq!(&*payload, &expected);
+    }
 
     #[test]
     fn wake_mode_uses_the_wake_phrase_as_initial_prompt() {

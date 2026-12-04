@@ -7,6 +7,17 @@ language.
 
 ## Unreleased
 
+## 0.1.12
+
+- **Spark voice models.** Voice settings now discover Spark Whisper Base and
+  Kokoro through the private SSH tunnel. Spark Whisper is used for turn
+  transcription only when selected; local Whisper Tiny remains the wake-word
+  detector and manual input fallback. Kokoro speech output is independently
+  selectable, with system speech kept as a manual fallback.
+- **Reliable voice startup.** The Spark service prepares its default Kokoro
+  language pipeline before reporting ready, avoiding first-use downloads during
+  speech playback.
+
 ## 0.1.11
 
 - **Reliable Spark feedback.** Local Qwen requests now have enough time for

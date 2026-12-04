@@ -85,7 +85,7 @@ export const en = {
     bargeInHint: "Stop spoken replies when you start talking again.",
     speechLanguage: "Speech language",
     speechLanguageHint:
-      "Used for spoken replies. Wake phrase stays English (“Hey Acuract”). Local Whisper still accepts mixed speech; French/Chinese recognition quality varies.",
+      "Used for spoken replies and Spark Whisper. Wake phrase stays English (“Hey Acuract”). Whisper Tiny stays on this device; Spark Whisper sends captured audio to Spark through the private SSH tunnel only when selected.",
     speechEn: "EN",
     speechZh: "中文",
     speechFr: "FR",
@@ -95,13 +95,13 @@ export const en = {
     configuredChatModel: "Configured endpoint · may be remote",
     speechInputModel: "Speech recognition",
     speechInputModelHint:
-      "Whisper Tiny stays on this device. Spark Whisper Base is not connected to desktop capture yet.",
+      "Whisper Tiny stays on this device. Spark Whisper Base sends captured audio to Spark through the private SSH tunnel only when selected.",
     whisperTiny: "Whisper Tiny · this device",
     whisperBaseSpark: "Whisper Base · Spark",
     whisperBaseSparkUnavailable: "Whisper Base · Spark (not connected yet)",
     speechOutputEngine: "Speech output",
     speechOutputEngineHint:
-      "System voices stay on this device. Spark Kokoro is not connected to desktop playback yet.",
+      "System voices stay on this device. Kokoro sends reply text to Spark through the private SSH tunnel only when selected.",
     systemSpeech: "System speech · this device",
     kokoroSpark: "Kokoro · Spark",
     kokoroSparkUnavailable: "Kokoro · Spark (not connected yet)",
@@ -368,6 +368,14 @@ export const en = {
     feedbackFailed: "AskOrAct feedback could not be generated.",
     speakFailed: "The system voice could not play this feedback.",
     speakUnavailable: "System voice playback is unavailable in this app runtime.",
+    sparkWhisperTimeout: "Spark Whisper timed out. Check the SSH tunnel or switch to Whisper Tiny.",
+    sparkWhisperUnavailable:
+      "Spark Whisper could not be reached. Check the SSH tunnel or switch to Whisper Tiny.",
+    sparkWhisperFailed:
+      "Spark Whisper could not transcribe this audio. Check the Spark voice service or switch to Whisper Tiny.",
+    sparkSpeechFailed:
+      "Kokoro on Spark could not play this reply. Check the SSH tunnel or switch to system speech.",
+    speechPreferencesFailed: "The speech-model preference could not be applied. Please retry.",
     updateCheckFailed: "Check your internet connection, then retry the update check.",
     updateInstallFailed:
       "The update could not be installed. Retry the install or check again later.",

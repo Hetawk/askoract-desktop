@@ -90,7 +90,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: ${{ github.event.inputs.release_tag && github.sha || github.ref }}
+          ref: ${{ github.event.inputs.release_tag || github.ref }}
 
       - uses: actions/setup-node@v4
         with:
@@ -147,7 +147,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: ${{ github.event.inputs.release_tag || github.ref }}
+          ref: ${{ github.event.inputs.release_tag && github.sha || github.ref }}
 
       - uses: actions/setup-node@v4
         with:

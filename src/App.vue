@@ -19,6 +19,7 @@ import {
   getAudioDiagnostics,
   installLocalWhisperModel,
   openPrivacySettings,
+  setSpeechInputPreferences,
   setWakePaused,
   startVoiceCapture,
   startWakeListening,
@@ -74,11 +75,24 @@ import {
 import { checkDemoApi, requestDemoFeedback } from "./services/feedback";
 import {
   persistChatModel,
+  persistSpeechInputModel,
+  persistSpeechOutputEngine,
+  persistSpeechOutputVoice,
   persistSystemSpeechVoice,
   readStoredChatModel,
+  readStoredSpeechInputModel,
+  readStoredSpeechOutputEngine,
+  readStoredSpeechOutputVoice,
   readStoredSystemSpeechVoice,
   type ChatModel,
+  type SpeechInputModel,
+  type SpeechOutputEngine,
+  type SparkVoice,
 } from "./services/modelPreferences";
+import {
+  getSparkVoiceModels,
+  synthesizeSparkSpeech,
+} from "./services/sparkVoice";
 import {
   sanitizeHeardHint,
   stripTranscriptNoise,
@@ -155,12 +169,19 @@ const feedbackLoading = ref(false);
 const feedbackError = ref("");
 const apiStatus = ref<"checking" | "connected" | "disconnected">("checking");
 const assistantSpeaking = ref(false);
+const sparkSpeechPreparing = ref(false);
 const autoSpeakEnabled = ref(readStoredAutoSpeak());
 const bargeInEnabled = ref(readStoredBargeIn());
 const speechLanguage = ref<SpeechLanguage>(readStoredSpeechLanguage());
 const chatModel = ref<ChatModel>(readStoredChatModel());
+const speechInputModel = ref<SpeechInputModel>(readStoredSpeechInputModel());
+const speechOutputEngine = ref<SpeechOutputEngine>(readStoredSpeechOutputEngine());
+const speechOutputVoice = ref(readStoredSpeechOutputVoice());
 const systemSpeechVoice = ref(readStoredSystemSpeechVoice());
 const systemVoices = ref<Array<{ id: string; label: string }>>([]);
+const sparkVoices = ref<SparkVoice[]>([]);
+const sparkWhisperAvailable = ref(false);
+const sparkKokoroAvailable = ref(false);
 const turnQueue = ref<QueuedTurn[]>([]);
 const queueNotice = ref("");
 const feedbackElapsedMs = ref(0);
@@ -171,6 +192,7 @@ const modelPhase = ref<WhisperModelPhase | null>(null);
 const modelInstallFailed = ref(false);
 const browserCaptureLimited = isBrowserVoiceCaptureLimited();
 let modelPollTimer: number | undefined;
+let sparkVoiceCheckTimer: number | undefined;
 const turnComplete = ref(false);
 /** After a reply, briefly listen for the next utterance without the wake phrase. */
 const followUpListening = ref(false);
@@ -216,6 +238,9 @@ let autoFeedbackPending = false;
 let followUpCheckInOffered = false;
 /** Auto-speak first; open follow-up capture when TTS ends or barge-in starts. */
 let pendingFollowUpAfterSpeak = false;
+let sparkSpeechAudio: HTMLAudioElement | null = null;
+let sparkSpeechObjectUrl: string | null = null;
+let sparkSpeechRequestId = 0;
 
 const feedbackMatchesTranscript = computed(() => {
   const draft = draftText.value.trim();
@@ -259,6 +284,7 @@ const wakePauseRequired = computed(
   () =>
     feedbackLoading.value ||
     assistantSpeaking.value ||
+    sparkSpeechPreparing.value ||
     state.value === "checking_model" ||
     state.value === "installing_model",
 );
@@ -557,6 +583,13 @@ function mapVoiceErrorCode(errorCode?: string): string {
       return t("errors.modelMissing");
     case "transcription_overloaded":
       return t("errors.transcriptionOverloaded");
+    case "spark_whisper_timeout":
+      return t("errors.sparkWhisperTimeout");
+    case "spark_whisper_unavailable":
+      return t("errors.sparkWhisperUnavailable");
+    case "spark_whisper_failed":
+    case "spark_whisper_invalid_response":
+      return t("errors.sparkWhisperFailed");
     default:
       return t("errors.voiceStopped");
   }
@@ -776,7 +809,11 @@ async function ensureNativeWakeRunning() {
     return;
   }
   try {
-    await startWakeListening(wakePhrase);
+    await startWakeListening(
+      wakePhrase,
+      speechInputModel.value,
+      speechLanguage.value,
+    );
     await setWakePaused(wakePauseRequired.value);
     if (wakeEngineState.value === "stopped" || wakeEngineState.value === "unavailable") {
       wakeEngineState.value = wakePauseRequired.value ? "paused" : "listening";
@@ -884,6 +921,39 @@ async function refreshApiStatus() {
   const connected = await checkDemoApi();
   if (requestId === apiCheckRequestId) {
     apiStatus.value = connected ? "connected" : "disconnected";
+  }
+}
+
+let sparkVoiceCheckRequestId = 0;
+async function refreshSparkVoiceModels() {
+  const requestId = ++sparkVoiceCheckRequestId;
+  if (!nativeApp) {
+    sparkWhisperAvailable.value = false;
+    sparkKokoroAvailable.value = false;
+    sparkVoices.value = [];
+    return;
+  }
+  try {
+    const models = await getSparkVoiceModels();
+    if (requestId !== sparkVoiceCheckRequestId) {
+      return;
+    }
+    sparkWhisperAvailable.value = models.speechToText === "whisper-base";
+    sparkKokoroAvailable.value =
+      models.textToSpeech === "kokoro-82m" && models.voices.length > 0;
+    sparkVoices.value = models.voices;
+    if (
+      models.voices.length > 0 &&
+      !models.voices.some((voice) => voice.id === speechOutputVoice.value)
+    ) {
+      setSpeechOutputVoice(models.voices[0].id);
+    }
+  } catch {
+    if (requestId === sparkVoiceCheckRequestId) {
+      sparkWhisperAvailable.value = false;
+      sparkKokoroAvailable.value = false;
+      sparkVoices.value = [];
+    }
   }
 }
 
@@ -1142,6 +1212,10 @@ onMounted(async () => {
   window.speechSynthesis?.addEventListener("voiceschanged", refreshSystemVoices);
   void applyWindowTitle();
   void refreshApiStatus();
+  void refreshSparkVoiceModels();
+  sparkVoiceCheckTimer = window.setInterval(() => {
+    void refreshSparkVoiceModels();
+  }, 30_000);
   try {
     const storedTurns = await loadConversationTurns();
     if (storedTurns.length > 0) {
@@ -1202,6 +1276,9 @@ onUnmounted(() => {
   clearSilenceTimer();
   clearHeardHint();
   stopModelPoll();
+  if (sparkVoiceCheckTimer !== undefined) {
+    window.clearInterval(sparkVoiceCheckTimer);
+  }
   disarmWake();
   wakeListener = null;
   if (nativeApp) {
@@ -1251,7 +1328,7 @@ async function startListening(opts: { fromWake?: boolean; fromFollowUp?: boolean
     if (nativeApp) {
       await setWakePaused(false);
     }
-    await startVoiceCapture();
+    await startVoiceCapture(speechInputModel.value, speechLanguage.value);
     // Only clear after capture actually starts so a failed Talk keeps the draft.
     // Native wake already prepared via wakeTriggered.
     if (!opts.fromFollowUp && (!opts.fromWake || !nativeApp)) {
@@ -1533,11 +1610,40 @@ function setBargeInEnabled(enabled: boolean) {
 function setSpeechLanguage(lang: SpeechLanguage) {
   speechLanguage.value = lang;
   persistSpeechLanguage(lang);
+  syncSpeechInputPreferences();
 }
 
 function setChatModel(model: ChatModel) {
   chatModel.value = model;
   persistChatModel(model);
+}
+
+function setSpeechInputModel(model: SpeechInputModel) {
+  speechInputModel.value = model;
+  persistSpeechInputModel(model);
+  syncSpeechInputPreferences();
+}
+
+function syncSpeechInputPreferences() {
+  if (!nativeApp) {
+    return;
+  }
+  void setSpeechInputPreferences(
+    speechInputModel.value,
+    speechLanguage.value,
+  ).catch(() => {
+    feedbackError.value = t("errors.speechPreferencesFailed");
+  });
+}
+
+function setSpeechOutputEngine(engine: SpeechOutputEngine) {
+  speechOutputEngine.value = engine;
+  persistSpeechOutputEngine(engine);
+}
+
+function setSpeechOutputVoice(voice: string) {
+  speechOutputVoice.value = voice;
+  persistSpeechOutputVoice(voice);
 }
 
 function setSystemSpeechVoice(voice: string) {
@@ -1563,73 +1669,176 @@ function speakFeedback(
   if (!trimmed) {
     return;
   }
+  cancelSparkSpeechPlayback();
+  assistantSpeaking.value = false;
+  if ("speechSynthesis" in window) {
+    window.speechSynthesis.cancel();
+  }
+  if (speechOutputEngine.value === "kokoro-spark") {
+    void speakSparkFeedback(trimmed, opts);
+    return;
+  }
+  sparkSpeechPreparing.value = false;
   if (!isSpeechSynthesisAvailable()) {
     if (!opts.auto) {
       feedbackError.value = t("errors.speakUnavailable");
     }
     return;
   }
-  window.speechSynthesis.cancel();
   const utterance = new SpeechSynthesisUtterance(trimmed);
   utterance.lang = speechLanguageToBcp47(speechLanguage.value);
   utterance.voice =
     window.speechSynthesis
       .getVoices()
       .find((voice) => voice.voiceURI === systemSpeechVoice.value) ?? null;
-  utterance.onstart = () => {
-    assistantSpeaking.value = true;
-    clearSilenceTimer();
-    clearFollowUpCheckInTimer();
-    if (!followUpListening.value) {
-      disarmWake();
-    }
-  };
-  utterance.onend = () => {
-    assistantSpeaking.value = false;
-    if (opts.closerAck) {
-      pendingFollowUpAfterSpeak = false;
-      armWakeIfReady();
-      return;
-    }
-    if (turnQueue.value.length > 0) {
-      pendingFollowUpAfterSpeak = false;
-      processQueuedTurnIfAny();
-      return;
-    }
-    if (pendingFollowUpAfterSpeak) {
-      pendingFollowUpAfterSpeak = false;
-      void beginFollowUpListening();
-      return;
-    }
-    if (followUpListening.value) {
-      scheduleFollowUpCheckIn();
-      return;
-    }
-    if (state.value === "idle") {
-      armWakeIfReady();
-    }
-  };
-  utterance.onerror = () => {
-    assistantSpeaking.value = false;
-    if (!opts.auto) {
-      feedbackError.value = t("errors.speakFailed");
-    }
-    if (pendingFollowUpAfterSpeak) {
-      pendingFollowUpAfterSpeak = false;
-      void beginFollowUpListening();
-      return;
-    }
-    if (!followUpListening.value && state.value === "idle") {
-      armWakeIfReady();
-    }
-  };
+  utterance.onstart = handleSpeechStart;
+  utterance.onend = () => handleSpeechEnd(opts);
+  utterance.onerror = () =>
+    handleSpeechFailure(opts, t("errors.speakFailed"), false);
   window.speechSynthesis.speak(utterance);
+}
+
+function handleSpeechStart() {
+  sparkSpeechPreparing.value = false;
+  assistantSpeaking.value = true;
+  clearSilenceTimer();
+  clearFollowUpCheckInTimer();
+  if (!followUpListening.value) {
+    disarmWake();
+  }
+}
+
+function handleSpeechEnd(opts: { auto?: boolean; closerAck?: boolean }) {
+  assistantSpeaking.value = false;
+  if (opts.closerAck) {
+    pendingFollowUpAfterSpeak = false;
+    armWakeIfReady();
+    return;
+  }
+  if (turnQueue.value.length > 0) {
+    pendingFollowUpAfterSpeak = false;
+    processQueuedTurnIfAny();
+    return;
+  }
+  if (pendingFollowUpAfterSpeak) {
+    pendingFollowUpAfterSpeak = false;
+    void beginFollowUpListening();
+    return;
+  }
+  if (followUpListening.value) {
+    scheduleFollowUpCheckIn();
+    return;
+  }
+  if (state.value === "idle") {
+    armWakeIfReady();
+  }
+}
+
+function handleSpeechFailure(
+  opts: { auto?: boolean; closerAck?: boolean },
+  message: string,
+  showForAutomatic: boolean,
+) {
+  assistantSpeaking.value = false;
+  sparkSpeechPreparing.value = false;
+  if (showForAutomatic || !opts.auto) {
+    feedbackError.value = message;
+  }
+  if (pendingFollowUpAfterSpeak) {
+    pendingFollowUpAfterSpeak = false;
+    void beginFollowUpListening();
+    return;
+  }
+  if (!followUpListening.value && state.value === "idle") {
+    armWakeIfReady();
+  }
+}
+
+async function speakSparkFeedback(
+  text: string,
+  opts: { auto?: boolean; closerAck?: boolean },
+) {
+  cancelSparkSpeechPlayback();
+  const requestId = sparkSpeechRequestId;
+  sparkSpeechPreparing.value = true;
+  clearSilenceTimer();
+  clearFollowUpCheckInTimer();
+  if (!followUpListening.value) {
+    disarmWake();
+  }
+  try {
+    const bytes = await synthesizeSparkSpeech(text, speechOutputVoice.value);
+    if (requestId !== sparkSpeechRequestId) {
+      return;
+    }
+    const audioBuffer = new ArrayBuffer(bytes.byteLength);
+    new Uint8Array(audioBuffer).set(bytes);
+    const objectUrl = URL.createObjectURL(
+      new Blob([audioBuffer], { type: "audio/wav" }),
+    );
+    sparkSpeechObjectUrl = objectUrl;
+    const audio = new Audio(objectUrl);
+    sparkSpeechAudio = audio;
+    let settled = false;
+    const release = () => {
+      if (sparkSpeechAudio === audio) {
+        sparkSpeechAudio = null;
+      }
+      if (sparkSpeechObjectUrl === objectUrl) {
+        URL.revokeObjectURL(objectUrl);
+        sparkSpeechObjectUrl = null;
+      }
+    };
+    const fail = () => {
+      if (settled || requestId !== sparkSpeechRequestId) {
+        return;
+      }
+      settled = true;
+      release();
+      handleSpeechFailure(opts, t("errors.sparkSpeechFailed"), true);
+    };
+    audio.onplay = handleSpeechStart;
+    audio.onended = () => {
+      if (settled || requestId !== sparkSpeechRequestId) {
+        return;
+      }
+      settled = true;
+      release();
+      handleSpeechEnd(opts);
+    };
+    audio.onerror = fail;
+    await audio.play();
+  } catch {
+    if (requestId === sparkSpeechRequestId) {
+      cancelSparkSpeechPlayback();
+      handleSpeechFailure(opts, t("errors.sparkSpeechFailed"), true);
+    }
+  }
+}
+
+function cancelSparkSpeechPlayback() {
+  sparkSpeechRequestId += 1;
+  const audio = sparkSpeechAudio;
+  sparkSpeechAudio = null;
+  if (audio) {
+    audio.onplay = null;
+    audio.onended = null;
+    audio.onerror = null;
+    audio.pause();
+    audio.currentTime = 0;
+  }
+  if (sparkSpeechObjectUrl) {
+    URL.revokeObjectURL(sparkSpeechObjectUrl);
+    sparkSpeechObjectUrl = null;
+  }
 }
 
 function stopSpeaking(opts: { resumeWake?: boolean } = {}) {
   if (typeof window !== "undefined" && "speechSynthesis" in window) {
     window.speechSynthesis.cancel();
   }
+  cancelSparkSpeechPlayback();
+  sparkSpeechPreparing.value = false;
   const wasSpeaking = assistantSpeaking.value;
   assistantSpeaking.value = false;
   // Stopping a deferred auto-speak reply should still open follow-up capture.
@@ -1770,19 +1979,22 @@ function stopSpeaking(opts: { resumeWake?: boolean } = {}) {
             :barge-in-enabled="bargeInEnabled"
             :speech-language="speechLanguage"
             :chat-model="chatModel"
-            :speech-input-model="'whisper-tiny'"
-            :speech-output-engine="'system'"
-            :speech-output-voice="'af_heart'"
+            :speech-input-model="speechInputModel"
+            :speech-output-engine="speechOutputEngine"
+            :speech-output-voice="speechOutputVoice"
             :system-speech-voice="systemSpeechVoice"
             :system-voices="systemVoices"
-            :spark-voices="[]"
-            :spark-whisper-available="false"
-            :spark-kokoro-available="false"
+            :spark-voices="sparkVoices"
+            :spark-whisper-available="sparkWhisperAvailable"
+            :spark-kokoro-available="sparkKokoroAvailable"
             :native-app="nativeApp"
             @update:auto-speak-enabled="setAutoSpeakEnabled"
             @update:barge-in-enabled="setBargeInEnabled"
             @update:speech-language="setSpeechLanguage"
             @update:chat-model="setChatModel"
+            @update:speech-input-model="setSpeechInputModel"
+            @update:speech-output-engine="setSpeechOutputEngine"
+            @update:speech-output-voice="setSpeechOutputVoice"
             @update:system-speech-voice="setSystemSpeechVoice"
           />
 

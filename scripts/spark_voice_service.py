@@ -66,6 +66,11 @@ class SparkVoiceModels:
             for path in (KOKORO_MODEL_PATH / "voices").glob("*.pt")
             if path.stem and path.stem[0] in SUPPORTED_LANGUAGES
         }
+        if not any(language == "a" for language in self.voices.values()):
+            raise RuntimeError("No American English Kokoro voice is installed.")
+        self.pipelines["a"] = KPipeline(
+            lang_code="a", model=self.kokoro, device="cuda"
+        )
 
     def transcribe(self, audio_bytes: bytes, language_code: str) -> str:
         if not audio_bytes or len(audio_bytes) > MAX_AUDIO_BYTES or len(audio_bytes) % 4:

@@ -32,6 +32,9 @@ pub fn run() {
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
+            voice::get_spark_voice_models,
+            voice::set_speech_input_preferences,
+            voice::synthesize_spark_speech,
             voice::has_local_whisper_model,
             voice::install_local_whisper_model,
             voice::start_voice_capture,

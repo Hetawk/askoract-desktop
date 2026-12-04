@@ -16,6 +16,9 @@ const mocks = vi.hoisted(() => ({
   subscribeToVoiceHeard: vi.fn(),
   subscribeToVoiceLevels: vi.fn(),
   getAudioDiagnostics: vi.fn(),
+  setSpeechInputPreferences: vi.fn(),
+  getSparkVoiceModels: vi.fn(),
+  synthesizeSparkSpeech: vi.fn(),
   getWhisperModelStatus: vi.fn(),
   downloadWhisperModel: vi.fn(),
   installWhisperModel: vi.fn(),
@@ -48,6 +51,7 @@ vi.mock("./services/voice", async () => {
     startWakeListening: mocks.startWakeListening,
     stopWakeListening: mocks.stopWakeListening,
     setWakePaused: mocks.setWakePaused,
+    setSpeechInputPreferences: mocks.setSpeechInputPreferences,
     subscribeToVoiceUpdates: mocks.subscribeToVoiceUpdates,
     subscribeToVoiceHeard: mocks.subscribeToVoiceHeard,
     subscribeToVoiceLevels: mocks.subscribeToVoiceLevels,
@@ -60,6 +64,11 @@ vi.mock("./services/updates", () => ({
   downloadDesktopUpdate: vi.fn(),
   relaunchDesktopApp: vi.fn(),
   installDesktopUpdate: vi.fn(),
+}));
+
+vi.mock("./services/sparkVoice", () => ({
+  getSparkVoiceModels: mocks.getSparkVoiceModels,
+  synthesizeSparkSpeech: mocks.synthesizeSparkSpeech,
 }));
 
 vi.mock("./services/whisperModel", () => ({
@@ -76,6 +85,7 @@ vi.mock("./services/wakePhrase", async () => {
 });
 
 import App from "./App.vue";
+import TranscriptPanel from "./components/TranscriptPanel.vue";
 import { mountWithI18n } from "./i18n/testUtils";
 enableAutoUnmount(afterEach);
 
@@ -104,6 +114,13 @@ describe("live voice feedback", () => {
     mocks.startWakeListening.mockResolvedValue(undefined);
     mocks.stopWakeListening.mockResolvedValue(undefined);
     mocks.setWakePaused.mockResolvedValue(undefined);
+    mocks.setSpeechInputPreferences.mockResolvedValue(undefined);
+    mocks.getSparkVoiceModels.mockResolvedValue({
+      speechToText: "whisper-base",
+      textToSpeech: "kokoro-82m",
+      voices: [{ id: "af_heart", language: "American English" }],
+    });
+    mocks.synthesizeSparkSpeech.mockRejectedValue(new Error("synthetic service failure"));
     mocks.getAudioDiagnostics.mockResolvedValue(null);
     mocks.subscribeToVoiceUpdates.mockImplementation(async (cb: (u: VoiceUpdate) => void) => {
       sendUpdate = cb;
@@ -533,5 +550,70 @@ describe("multi-turn follow-up listening", () => {
     expect(wrapper.get('[data-testid="heard-hint"]').text()).toContain(
       "Back to waiting for “Hey Acuract”",
     );
+  });
+
+  it("routes selected speech recognition and speech output to the connected Spark models", async () => {
+    const playedAudio: Array<{
+      onended: ((event: Event) => void) | null;
+      onplay: ((event: Event) => void) | null;
+      pause: ReturnType<typeof vi.fn>;
+      play: ReturnType<typeof vi.fn>;
+      currentTime: number;
+    }> = [];
+    class FakeAudio {
+      currentTime = 0;
+      onplay: ((event: Event) => void) | null = null;
+      onended: ((event: Event) => void) | null = null;
+      onerror: ((event: Event) => void) | null = null;
+      pause = vi.fn();
+      play = vi.fn(async () => this.onplay?.(new Event("play")));
+      constructor() {
+        playedAudio.push(this);
+      }
+    }
+
+    vi.stubGlobal("Audio", FakeAudio);
+    Object.defineProperty(URL, "createObjectURL", {
+      configurable: true,
+      value: vi.fn(() => "blob:kokoro-test"),
+    });
+    Object.defineProperty(URL, "revokeObjectURL", {
+      configurable: true,
+      value: vi.fn(),
+    });
+    mocks.synthesizeSparkSpeech.mockResolvedValue(Uint8Array.from([82, 73, 70, 70]));
+    mocks.isTauri.mockReturnValue(true);
+    const wrapper = mountWithI18n(App);
+    await flushPromises();
+    await wrapper.get('[data-testid="advanced-settings-toggle"]').trigger("click");
+
+    const speechInput = wrapper.get<HTMLSelectElement>(
+      '[data-testid="speech-input-model"]',
+    );
+    expect(speechInput.element.options[1]?.disabled).toBe(false);
+    await speechInput.setValue("whisper-base-spark");
+    await flushPromises();
+    expect(mocks.setSpeechInputPreferences).toHaveBeenLastCalledWith(
+      "whisper-base-spark",
+      "en",
+    );
+
+    await wrapper.get('[data-testid="talk"]').trigger("click");
+    await flushPromises();
+    expect(mocks.startVoiceCapture).toHaveBeenCalledWith(
+      "whisper-base-spark",
+      "en",
+    );
+
+    await wrapper.get('[data-testid="speech-output-engine"]').setValue("kokoro-spark");
+    wrapper.findComponent(TranscriptPanel).vm.$emit("speak", "Synthetic reply");
+    await flushPromises();
+    expect(mocks.synthesizeSparkSpeech).toHaveBeenCalledWith(
+      "Synthetic reply",
+      "af_heart",
+    );
+    expect(playedAudio).toHaveLength(1);
+    expect(playedAudio[0]?.play).toHaveBeenCalledOnce();
+    playedAudio[0]?.onended?.(new Event("ended"));
   });
 });
