@@ -7,6 +7,13 @@ language.
 
 ## Unreleased
 
+## 0.1.11
+
+- **Reliable Spark feedback.** Local Qwen requests now have enough time for
+  slower models such as Qwen3-32B to finish, with a concise response limit.
+  Generation timeouts are reported as timeouts instead of connection failures.
+  The configured fallback keeps its existing response limit and timeout.
+
 ## 0.1.10
 
 - **Branded Windows installer icon.** NSIS setup/uninstall now embed the AskOrAct

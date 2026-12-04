@@ -6,7 +6,8 @@ export interface DemoFeedbackResult {
 }
 
 const API_BASE_URL = "http://127.0.0.1:8765";
-const FEEDBACK_REQUEST_TIMEOUT_MS = 35_000;
+const CONFIGURED_FEEDBACK_TIMEOUT_MS = 35_000;
+const SPARK_FEEDBACK_TIMEOUT_MS = 100_000;
 
 export async function checkDemoApi(): Promise<boolean> {
   try {
@@ -52,7 +53,11 @@ export async function requestDemoFeedback(
         confirmed_non_sensitive: true,
         model,
       }),
-      signal: AbortSignal.timeout(FEEDBACK_REQUEST_TIMEOUT_MS),
+      signal: AbortSignal.timeout(
+        model === "configured"
+          ? CONFIGURED_FEEDBACK_TIMEOUT_MS
+          : SPARK_FEEDBACK_TIMEOUT_MS,
+      ),
     });
   } catch (error) {
     if (error instanceof Error && error.name === "TimeoutError") {
