@@ -448,6 +448,109 @@ export const en = {
     tryAgain: "Try again",
     later: "Not now",
   },
+  tools: {
+    aria: "Imaging and forecast tools",
+    title: "Imaging tools",
+    eyebrow: "Demo interface",
+    segment: "Segment lesion",
+    predict: "Predict response",
+    segmentHint:
+      "Requests lesion segmentation for the current demo frame. No camera frame is uploaded in this build.",
+    segmentHintUploaded:
+      "Uses the image accepted in case intake. It stays in local memory and is not uploaded to an external service.",
+    predictHint:
+      "Choose demo drugs and a horizon. No prediction is generated until the model is connected.",
+    drugsLabel: "Drugs (comma separated)",
+    drugsPlaceholder: "demo drug A, demo drug B",
+    horizonLabel: "Horizon",
+    horizonDays: "{days} days",
+    run: "Run",
+    running: "Requesting…",
+    unavailable: "Interface ready — model not connected.",
+    reason: "Reason: {reason}",
+    connectionError: "Could not reach the local tool service.",
+    invalidResponse: "The local tool service returned an invalid response.",
+    success: "Request completed.",
+    demoOnly: "Research demo only. Not a clinical prediction.",
+    segmentationTask: "Lesion segmentation",
+    forecastTask: "Drug-response forecast",
+  },
+  intake: {
+    aria: "Case intake",
+    open: "Enter case / upload scan",
+    close: "Close case intake",
+    demoWarning: "Demo only: do not enter real patient information.",
+    reportLabel: "Case report (optional)",
+    reportPlaceholder: "Paste a synthetic case report…",
+    pdfLabel: "Pathology report PDF (optional)",
+    pdfHint:
+      "PDF up to 10 MB. It is validated in memory but not parsed or saved.",
+    selectedPdf: "Selected PDF: {name}",
+    invalidPdf: "Choose a PDF file up to 10 MB.",
+    imagingQuestion: "Do you have imaging (PNG or JPEG)?",
+    yes: "Yes",
+    no: "No",
+    uploadLabel: "Choose image",
+    uploadHint:
+      "PNG or JPEG, up to 8 MB. The file stays in memory and is not saved.",
+    wechatHelp: "Using a hospital WeChat mini-program?",
+    wechatStep1: "Open the hospital mini-program and find the imaging report.",
+    wechatStep2:
+      "Save the image(s) to your phone, then send them to this computer with WeChat File Transfer Assistant.",
+    wechatStep3: "Drag the image here or choose it below.",
+    wechatLimit:
+      "WeChat does not allow a desktop app to read mini-program images directly. Save or export the image first.",
+    dropHint: "Drag a PNG/JPEG image here, or choose a file below.",
+    selectedFile: "Selected: {name}",
+    invalidImage: "Choose a PNG or JPEG image up to 8 MB.",
+    noImagingNote:
+      "Whether imaging is needed is a decision for a clinician. This demo does not recommend a scan.",
+    submit: "Submit case",
+    submitting: "Submitting…",
+    accepted:
+      "Case accepted for this demo session. Nothing was saved. A clinician decides whether imaging is needed.",
+    connectionError: "Could not reach the local case service.",
+    invalidResponse: "The local case service returned an invalid response.",
+    requestRejected:
+      "The case could not be accepted. Check the report or image and try again.",
+    imageRequired: "Choose a PNG or JPEG image, or answer No.",
+  },
+  referral: {
+    button: "Get visit advice / today's schedule",
+    loading: "Loading…",
+    triageNote:
+      "The report cannot be routed automatically. Please use the triage desk, where a nurse or clinician decides.",
+    urgentNote:
+      "Red-flag symptoms: go to the emergency department or the triage desk now.",
+    matchedTerms: "Matched: {terms} (demo keyword rule, not a diagnosis)",
+    ruleNote:
+      "Demo rule-based routing; confirm with the triage desk or clinician.",
+    suggestedDepartment: "Suggested department: {department}",
+    todayTitle: "Today's demo schedule",
+    demoNote:
+      "Synthetic demo schedule only; always follow the hospital's actual on-duty schedule.",
+    empty: "No schedule information.",
+    error:
+      "Could not load the schedule. Please use the triage desk.",
+    room: "Room {room}",
+  },
+  evidence: {
+    aria: "Evidence sources",
+    title: "Sources & evidence",
+    subtitle: "Where recommendations and medication information come from",
+    loading: "Loading sources…",
+    error: "Could not load evidence sources.",
+    ready: "Interface ready",
+    notConfigured: "Source datasets not connected",
+    emptyGroup: "No sources yet",
+    demoNote:
+      "Demo interface only. Citations will appear after the source datasets are connected.",
+    groups: {
+      clinical: "Clinical guidance",
+      medication: "Medication sources",
+      datasets: "Datasets & knowledge bases",
+    },
+  },
 } as const;
 
 type DeepStringify<T> = {

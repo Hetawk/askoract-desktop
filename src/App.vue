@@ -6,7 +6,10 @@ import type { DownloadEvent, Update } from "@tauri-apps/plugin-updater";
 import AdvancedSettingsSheet from "./components/AdvancedSettingsSheet.vue";
 import BusyStatusStrip from "./components/BusyStatusStrip.vue";
 import CameraPanel, { type CameraDiagnosticsEvent } from "./components/CameraPanel.vue";
+import CaseIntakePanel from "./components/CaseIntakePanel.vue";
+import ClinicalToolsPanel from "./components/ClinicalToolsPanel.vue";
 import HowToUseGuide from "./components/HowToUseGuide.vue";
+import KioskFlow from "./components/KioskFlow.vue";
 import TopBar from "./components/TopBar.vue";
 import TranscriptPanel from "./components/TranscriptPanel.vue";
 import UpdateNotice from "./components/UpdateNotice.vue";
@@ -14,6 +17,7 @@ import VoicePanel, { type HeardHint, type VoiceDiagnosticsView } from "./compone
 import { resolveWakePhrase } from "./config/wake";
 import { agentStatusLabel, modelFailureMessage, validationReasonMessage } from "./i18n";
 import { probeMediaDeviceDiagnostics, type MediaDeviceDiagnostics } from "./services/camera";
+import type { CaseImageInput } from "./services/caseIntake";
 import { parseModelFailure, WhisperModelError } from "./services/modelErrors";
 import {
   getAudioDiagnostics,
@@ -144,8 +148,21 @@ function readStoredBargeIn(): boolean {
 
 const { t, locale } = useI18n();
 const nativeApp = isTauri();
+/** Patient-facing kiosk flow by default; unit tests exercise the workspace UI. */
+const kioskMode = ref(import.meta.env.MODE !== "test");
 const wakePhrase = resolveWakePhrase();
 const webSpeechSupported = isWakeSpeechAvailable();
+
+/** Latest accepted demo case image, shared with the imaging tools. */
+const caseImage = ref<CaseImageInput | null>(null);
+
+function handleCaseReady(payload: {
+  hasImaging: boolean;
+  reportText: string;
+  image: CaseImageInput | null;
+}) {
+  caseImage.value = payload.image;
+}
 
 const state = ref<VoiceSessionState>("idle");
 const errorMessage = ref("");
@@ -1207,6 +1224,9 @@ function startModelPoll() {
 }
 
 onMounted(async () => {
+  if (kioskMode.value) {
+    return;
+  }
   window.addEventListener("keydown", onKeydown);
   refreshSystemVoices();
   window.speechSynthesis?.addEventListener("voiceschanged", refreshSystemVoices);
@@ -1859,7 +1879,8 @@ function stopSpeaking(opts: { resumeWake?: boolean } = {}) {
 </script>
 
 <template>
-  <div class="flex h-dvh min-h-0 flex-col overflow-hidden bg-slate-50 text-slate-900">
+  <KioskFlow v-if="kioskMode" />
+  <div v-else class="flex h-dvh min-h-0 flex-col overflow-hidden bg-slate-50 text-slate-900">
     <TopBar :api-status="apiStatus" @check-connection="refreshApiStatus" />
 
     <main
@@ -1972,6 +1993,9 @@ function stopSpeaking(opts: { resumeWake?: boolean } = {}) {
               @retry-camera="retryCameraPreview"
             />
           </div>
+
+          <CaseIntakePanel class="shrink-0" @case-ready="handleCaseReady" />
+          <ClinicalToolsPanel class="shrink-0" :case-image="caseImage" />
 
           <AdvancedSettingsSheet
             class="shrink-0"
