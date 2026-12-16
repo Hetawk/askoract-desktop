@@ -8,6 +8,16 @@ use tauri::webview::{PermissionKind, PermissionResponse};
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
+    let context = tauri::generate_context!();
+    // The opt-in review shell has no voice commands, permission grants,
+    // conversation database, or updater. The regular launcher still uses main.
+    if context.config().identifier == "com.askoract.desktop.review" {
+        return tauri::Builder::default()
+            .on_permission_request(|_, _| PermissionResponse::Deny)
+            .run(context)
+            .expect("error while running the synthetic review");
+    }
+
     tauri::Builder::default()
         .plugin(tauri_plugin_process::init())
         .plugin(tauri_plugin_updater::Builder::new().build())
@@ -48,6 +58,6 @@ pub fn run() {
             conversation_store::save_conversation_turn,
             conversation_store::clear_conversation_turns
         ])
-        .run(tauri::generate_context!())
+        .run(context)
         .expect("error while running tauri application");
 }
