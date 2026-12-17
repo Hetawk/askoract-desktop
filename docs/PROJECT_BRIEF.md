@@ -4,7 +4,7 @@
 local Whisper transcription, auto recommend-only feedback, and EN↔中文 i18n
 are in place
 
-**Last updated:** 2026-12-02
+**Last updated:** 2026-12-13
 
 **Source of truth:** this brief records product intent and open decisions; accepted
 technical choices are recorded under [`decisions/`](./decisions/).
@@ -132,6 +132,30 @@ escalate notifications through an in-memory stub only. It has no hardware I/O,
 motion commands, or robot telemetry. The first prototype may animate the
 mascot to indicate simulated speech, but must label that as UI-only and must
 not imply the physical robot is moving.
+
+## Synthetic review (F-2)
+
+[Workstream F-2](https://askoract.ekddigital.com/tasks?tab=assign#task-ws-f-desktop-review-slice)
+is a separate, mock-first review screen for the team at 1280×800. Its
+[launch instructions](../README.md#synthetic-recommendation-review-f-2)
+do not start the conversation flow described below. The reviewer sees the
+proposed action, rationale, missing information and source excerpts together,
+before any interaction. All four recommendations stay pending human review.
+Bookmarks and the language choice live in memory only.
+
+- The [fixtures](../src/review/fixtures.ts) use a display subset of the
+  [recommendations contract](https://github.com/Hetawk/askoract/blob/6dfceed9169342aff196fe018c44dc46e6eb5304/resources/docs/api/AGENT_API_CONTRACT.md#L118-L127).
+  Bilingual excerpts, timestamps and titles are invented for the mock.
+  The UI never derives policy from them. A missing attachment is not a
+  negative finding and a proposed handoff is not a notification.
+- The review profile has its own app identifier, Vite root and output.
+  Its Tauri builder denies permission requests and does not register the
+  conversation store, updater or voice commands. The mascot is static branding.
+  No device states, robot telemetry or workflow execution are simulated.
+- The [F-1 map](https://askoract.ekddigital.com/tasks?tab=assign#task-ws-f-surface-map)
+  is the team dependency. Confirm the wording with reviewers before broader use.
+  Live API integration, CSP review and any authorized approval or audit pathway
+  are outside this slice. No clinical readiness is implied.
 
 ## Current state and blockers
 

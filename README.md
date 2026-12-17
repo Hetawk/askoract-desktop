@@ -12,6 +12,29 @@ itself does not scroll; long conversation and tool content scroll inside their
 panels. Use synthetic, non-sensitive demo text only. This prototype is not
 clinical decision support and does not control a robot.
 
+## Synthetic recommendation review (F-2)
+
+Use this **separate** entry to review four synthetic cases without starting
+the conversation workspace, an API server, voice capture, or the camera.
+With Node 22 (as in CI), run `npm ci` once, then choose one:
+
+- `npm run review` — open <http://127.0.0.1:1425/> in a browser.
+- `npm run review:desktop` — launch the same screen in Tauri with the
+  [native prerequisites](#frontend-checks-and-playwright) installed.
+
+Pick a case in the queue to see a proposed question (`ask`), candidate label
+(`commit`), withheld label (`abstain`), or suggested handoff (`escalate`).
+On SYN-01, **Cited only** narrows three turns to T2 and T3. **Review later**
+adds a bookmark until reload; it never approves a proposal or sends anything.
+Switching EN / 中文 preserves the current case and its sources.
+
+`npm run check` type-checks, runs unit tests and builds both `dist/` and
+`dist-review/`. With Playwright Chromium installed, run
+`npm run test:e2e -- e2e/review.spec.ts` for the review flow.
+The normal launcher and installer still use the conversation workspace.
+Live recommendations and CSP/API integration remain separate gates; see
+[the project brief](docs/PROJECT_BRIEF.md#synthetic-review-f-2).
+
 ## Desktop screenshot
 
 Playwright preview at a 1440 × 900 viewport. The camera preview uses a virtual
