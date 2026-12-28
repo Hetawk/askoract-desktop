@@ -32,6 +32,9 @@ const labels = {
   models: "Models",
   said: "Said",
   recommended: "AskOrAct recommended",
+  sessionId: "Session",
+  reviewedBy: "Reviewed by",
+  notReviewed: "Not yet reviewed",
 };
 
 describe("sessions", () => {

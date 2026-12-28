@@ -1,10 +1,33 @@
 import { invoke, isTauri } from "@tauri-apps/api/core";
 
-export type ReportFormat = "html" | "json";
+export type ReportFormat = "pdf" | "html" | "json" | "csv";
 
-function downloadInBrowser(fileName: string, contents: string): string {
-  const type = fileName.endsWith(".json") ? "application/json" : "text/html";
-  const url = URL.createObjectURL(new Blob([contents], { type }));
+const MIME: Record<string, string> = {
+  json: "application/json",
+  html: "text/html",
+  csv: "text/csv",
+  pdf: "application/pdf",
+};
+
+function toBase64(bytes: Uint8Array): string {
+  let binary = "";
+  for (let index = 0; index < bytes.length; index += 0x8000) {
+    binary += String.fromCharCode(...bytes.subarray(index, index + 0x8000));
+  }
+  return btoa(binary);
+}
+
+/** Save a PDF through the same dialog. The desktop command checks that it really is a PDF. */
+export async function saveReportBytesAs(fileName: string, bytes: Uint8Array): Promise<string | null> {
+  if (isTauri()) {
+    return invoke<string | null>("save_session_report_as", { fileName, contents: toBase64(bytes) });
+  }
+  return downloadInBrowser(fileName, bytes);
+}
+
+function downloadInBrowser(fileName: string, contents: string | Uint8Array): string {
+  const type = MIME[fileName.split(".").pop() ?? ""] ?? "application/octet-stream";
+  const url = URL.createObjectURL(new Blob([contents as BlobPart], { type }));
   const link = document.createElement("a");
   link.href = url;
   link.download = fileName;

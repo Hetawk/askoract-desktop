@@ -30,6 +30,11 @@ language.
   one is running. Otherwise the app says "No vision model is running".
 - **New frame.** A fixed top bar and a sidebar that collapses (Conversation,
   Sessions, Help, Patient kiosk). The app uses the full window width.
+- **Reports by reader.** Staff get **Save report (PDF)** as the default, with
+  a proper page layout, a time on every turn and page numbers; Chinese prints
+  correctly. **More formats** offers a web page, a data export (versioned
+  structure with a checksum) and a spreadsheet. A date range can be exported
+  as data. Every print and saved file is recorded under the report.
 - **Visit numbers and the staff queue.** A check-in at the kiosk gets a daily
   number (A first visit, B follow-up, R referral) and a slip with a QR code
   and barcode. Staff see it in **Incoming patients** within seconds, with a

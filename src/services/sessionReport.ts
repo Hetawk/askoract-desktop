@@ -1,3 +1,5 @@
+import { APP_VERSION } from "./appVersion";
+import type { ReportBlock } from "./pdf/reportLayout";
 import type { ConversationSession } from "./sessions";
 
 export const REPORT_SCHEMA = "askoract.session-report.v1";
@@ -10,6 +12,9 @@ export interface SessionReport {
   ended_at: string;
   turn_count: number;
   models: string[];
+  software_version: string;
+  /** Nobody signs reports in this research version; a later build fills this in. */
+  reviewed_by: string | null;
   recommend_not_execute: true;
   clinical_readiness: false;
   notice: string;
@@ -32,6 +37,9 @@ export interface ReportLabels {
   models: string;
   said: string;
   recommended: string;
+  sessionId: string;
+  reviewedBy: string;
+  notReviewed: string;
 }
 
 /** Plain record of one session. Only what was said and recommended; nothing inferred. */
@@ -48,6 +56,8 @@ export function buildSessionReport(
     ended_at: new Date(session.endedAt).toISOString(),
     turn_count: session.turns.length,
     models,
+    software_version: APP_VERSION,
+    reviewed_by: null,
     recommend_not_execute: true,
     clinical_readiness: false,
     notice,
@@ -125,8 +135,54 @@ ${turns}
 `;
 }
 
+/** The report as text blocks for the PDF page layout: each turn stays together on a page. */
+export function reportToBlocks(
+  report: SessionReport,
+  labels: ReportLabels,
+  locale: string,
+): ReportBlock[] {
+  const head: ReportBlock = {
+    keepTogether: true,
+    parts: [
+      { style: "title", text: labels.heading },
+      { style: "meta", text: report.title },
+      {
+        style: "meta",
+        text: [
+          `${labels.started}: ${localTime(report.started_at, locale)}`,
+          `${labels.ended}: ${localTime(report.ended_at, locale)}`,
+          `${labels.turns}: ${report.turn_count}`,
+        ].join("   ·   "),
+      },
+      {
+        style: "meta",
+        text: [
+          `${labels.models}: ${report.models.join(", ") || "—"}`,
+          `${labels.sessionId}: ${report.session_id}`,
+          `${labels.reviewedBy}: ${report.reviewed_by ?? labels.notReviewed}`,
+        ].join("   ·   "),
+      },
+      { style: "notice", text: report.notice },
+    ],
+  };
+  const turns: ReportBlock[] = report.turns.map((turn) => ({
+    keepTogether: true,
+    parts: [
+      { style: "meta", text: `${turn.index}.  ${localTime(turn.at, locale)}` },
+      { style: "label", text: labels.said },
+      { style: "body", text: turn.said },
+      { style: "label", text: turn.model ? `${labels.recommended} · ${turn.model}` : labels.recommended },
+      { style: "body", text: turn.recommended },
+    ],
+  }));
+  return [head, ...turns];
+}
+
 /** File name safe on macOS, Windows and Linux. */
-export function reportFileName(report: SessionReport, extension: "json" | "html"): string {
+export function reportFileName(
+  report: SessionReport,
+  extension: "json" | "html" | "pdf" | "csv",
+): string {
   const stamp = report.started_at.slice(0, 16).replace(/[:T]/g, "-");
   return `askoract-session-${stamp}.${extension}`;
 }

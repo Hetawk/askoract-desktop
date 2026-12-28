@@ -4,6 +4,7 @@ import { useI18n } from "vue-i18n";
 import type { ConversationTurn } from "../../services/conversationTurns";
 import { groupTurnsIntoSessions, searchSessions } from "../../services/sessions";
 import SkeletonLines from "../ui/SkeletonLines.vue";
+import DataExportPanel from "./DataExportPanel.vue";
 import SessionReportCard from "./SessionReportCard.vue";
 
 const props = withDefaults(
@@ -55,6 +56,8 @@ function when(timestamp: number): string {
         />
       </label>
     </header>
+
+    <DataExportPanel v-if="sessions.length > 0" class="shrink-0" :sessions="sessions" />
 
     <div
       v-if="loading && sessions.length === 0"
