@@ -2,7 +2,7 @@
 import { onBeforeUnmount, ref, watch } from "vue";
 import { useI18n } from "vue-i18n";
 
-/** The large visit number. One click copies it, with no selecting first. */
+/** The large visit number with a copy button. No selecting first. */
 const props = defineProps<{ value: string }>();
 const { t } = useI18n();
 
@@ -30,8 +30,16 @@ onBeforeUnmount(reset);
 </script>
 
 <template>
-  <button type="button" class="rounded-lg px-2 py-1 text-left hover:bg-cyan-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-cyan-800" :title="t('incoming.copy.hint')" data-testid="incoming-copy-number" @click="copy">
-    <span class="block text-5xl font-black leading-none tabular-nums text-cyan-900">{{ value }}</span>
-    <span class="mt-1 block text-xs font-bold" :class="state === 'failed' ? 'text-rose-700' : state === 'copied' ? 'text-emerald-700' : 'text-slate-500'" role="status">{{ t(`incoming.copy.${state === "idle" ? "hint" : state}`) }}</span>
-  </button>
+  <div class="flex flex-col items-start">
+    <div class="flex items-center gap-2">
+      <p class="m-0 cursor-pointer text-5xl font-black leading-none tabular-nums text-cyan-900" @click="copy">{{ value }}</p>
+      <button type="button" class="grid h-11 w-11 shrink-0 place-items-center rounded-lg border focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-cyan-800" :class="state === 'copied' ? 'border-emerald-600 bg-emerald-50 text-emerald-700' : 'border-slate-300 bg-white text-slate-700 hover:border-cyan-800 hover:bg-cyan-50'" :title="t('incoming.copy.hint')" :aria-label="t('incoming.copy.hint')" data-testid="incoming-copy-number" @click="copy">
+        <svg class="h-5 w-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <path v-if="state === 'copied'" d="M5 13l4 4L19 7" />
+          <path v-else d="M9 9h10v11H9zM5 15V4h10" />
+        </svg>
+      </button>
+    </div>
+    <p class="m-0 mt-1 min-h-4 text-xs font-bold" :class="state === 'failed' ? 'text-rose-700' : 'text-emerald-700'" role="status">{{ state === "idle" ? "" : t(`incoming.copy.${state}`) }}</p>
+  </div>
 </template>

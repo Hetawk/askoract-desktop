@@ -141,7 +141,7 @@ describe("copying the visit number", () => {
     await wrapper.get(id("incoming-copy-number")).trigger("click");
     await flushPromises();
     expect(writeText).toHaveBeenCalledWith("A-001");
-    expect(wrapper.get(id("incoming-copy-number")).text()).toContain("Copied");
+    expect(wrapper.get(id("incoming-detail")).text()).toContain("Copied");
   });
 });
 
