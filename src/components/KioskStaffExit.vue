@@ -4,8 +4,10 @@ import { useI18n } from "vue-i18n";
 
 /**
  * Small, always visible way out of the patient kiosk for staff.
- * In an installed build it must be held, so a patient does not wander into
- * staff screens by a stray tap. In development one click is enough.
+ * In an installed build it must be held for two seconds, or tapped five times
+ * quickly (for staff who cannot press and hold, and for touch screens that
+ * swallow long presses), so a patient does not wander into staff screens by a
+ * stray tap. In development one click is enough.
  */
 const props = withDefaults(defineProps<{ holdMs?: number }>(), {
   holdMs: import.meta.env.PROD ? 2000 : 0,
@@ -16,6 +18,9 @@ const { t } = useI18n();
 const holding = ref(false);
 const hint = ref(false);
 let timer: ReturnType<typeof setTimeout> | undefined;
+const TAPS_TO_EXIT = 5;
+const TAP_WINDOW_MS = 3000;
+let taps: number[] = [];
 
 function cancel() {
   holding.value = false;
@@ -31,6 +36,13 @@ function start() {
     return;
   }
   cancel();
+  const now = Date.now();
+  taps = [...taps.filter((at) => now - at < TAP_WINDOW_MS), now];
+  if (taps.length >= TAPS_TO_EXIT) {
+    taps = [];
+    emit("exit");
+    return;
+  }
   holding.value = true;
   hint.value = true;
   timer = setTimeout(() => {

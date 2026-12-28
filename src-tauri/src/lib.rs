@@ -21,6 +21,7 @@ pub fn run() {
 
     tauri::Builder::default()
         .plugin(tauri_plugin_process::init())
+        .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_updater::Builder::new().build())
         .manage(voice::VoiceCaptureState::default())
         // Fallback when WebView2's default is "ask". When the default is
@@ -44,6 +45,8 @@ pub fn run() {
         })
         .invoke_handler(tauri::generate_handler![
             report_export::save_session_report,
+            report_export::save_session_report_as,
+            report_export::print_report,
             voice::get_spark_voice_models,
             voice::set_speech_input_preferences,
             voice::synthesize_spark_speech,

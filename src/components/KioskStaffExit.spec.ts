@@ -39,6 +39,26 @@ describe("kiosk staff exit", () => {
     wrapper.unmount();
   });
 
+  it("also leaves after five quick taps, but not four or five slow ones", async () => {
+    const wrapper = mountWithI18n(KioskStaffExit, {
+      props: { holdMs: 2000 },
+      attachTo: document.body,
+    });
+    const button = wrapper.get('[data-testid="kiosk-exit"]');
+    const tap = async () => {
+      await button.trigger("pointerdown");
+      await button.trigger("pointerup");
+    };
+    for (let i = 0; i < 4; i += 1) await tap();
+    expect(wrapper.emitted("exit")).toBeUndefined();
+    vi.advanceTimersByTime(4000);
+    for (let i = 0; i < 4; i += 1) await tap();
+    expect(wrapper.emitted("exit")).toBeUndefined();
+    await tap();
+    expect(wrapper.emitted("exit")).toHaveLength(1);
+    wrapper.unmount();
+  });
+
   it("does not leave a locked kiosk on Escape; it shows the hint", async () => {
     const wrapper = mountWithI18n(KioskStaffExit, {
       props: { holdMs: 1500 },

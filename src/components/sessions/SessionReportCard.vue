@@ -1,7 +1,12 @@
 <script setup lang="ts">
 import { computed, ref, watch } from "vue";
 import { useI18n } from "vue-i18n";
-import { saveReportFile } from "../../services/reportExport";
+import {
+  printReport,
+  saveReportFileAs,
+  type ReportFormat,
+} from "../../services/reportExport";
+import SpinnerLabel from "../ui/SpinnerLabel.vue";
 import {
   buildSessionReport,
   reportFileName,
@@ -25,13 +30,21 @@ const labels = computed<ReportLabels>(() => ({
   said: t("report.said"),
   recommended: t("report.recommended"),
 }));
-const savedTo = ref("");
-const saveFailed = ref(false);
+type Outcome =
+  | { kind: "idle" }
+  | { kind: "working"; label: string }
+  | { kind: "saved"; path: string }
+  | { kind: "cancelled" }
+  | { kind: "printing" }
+  | { kind: "error"; message: string };
+
+const format = ref<ReportFormat>("html");
+const outcome = ref<Outcome>({ kind: "idle" });
+const busy = computed(() => outcome.value.kind === "working");
 watch(
   () => props.session.id,
   () => {
-    savedTo.value = "";
-    saveFailed.value = false;
+    outcome.value = { kind: "idle" };
   },
 );
 
@@ -46,61 +59,103 @@ function time(iso: string): string {
   }
 }
 
-async function save(kind: "json" | "html") {
-  saveFailed.value = false;
-  savedTo.value = "";
+/** Every press ends in a visible result: saved (with the path), cancelled, or an error. */
+async function saveAs() {
+  if (busy.value) return;
+  outcome.value = { kind: "working", label: t("report.saving") };
+  const kind = format.value;
   const contents =
     kind === "json"
       ? reportToJson(report.value)
       : reportToHtml(report.value, labels.value, locale.value);
   try {
-    savedTo.value = await saveReportFile(reportFileName(report.value, kind), contents);
+    const path = await saveReportFileAs(reportFileName(report.value, kind), contents);
+    outcome.value = path ? { kind: "saved", path } : { kind: "cancelled" };
   } catch {
-    saveFailed.value = true;
+    outcome.value = { kind: "error", message: t("report.saveFailed") };
   }
 }
 
-function printReport() {
-  window.print();
+async function print() {
+  if (busy.value) return;
+  outcome.value = { kind: "working", label: t("report.openingPrint") };
+  try {
+    await printReport();
+    outcome.value = { kind: "printing" };
+  } catch {
+    outcome.value = { kind: "error", message: t("report.printFailed") };
+  }
 }
 
 const BUTTON =
-  "min-h-10 rounded-md border border-slate-300 bg-white px-3 text-sm font-bold text-slate-800 hover:bg-slate-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-cyan-800";
+  "min-h-10 rounded-md border border-slate-300 bg-white px-3 text-sm font-bold text-slate-800 hover:bg-slate-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-cyan-800 disabled:opacity-60";
 </script>
 
 <template>
   <article class="flex min-h-0 flex-col" data-testid="session-report">
-    <div class="flex shrink-0 flex-wrap items-center gap-2 border-b border-slate-200 pb-3 print:hidden">
+    <div class="flex shrink-0 flex-wrap items-end gap-2 border-b border-slate-200 pb-3 print:hidden">
       <button
         type="button"
-        class="min-h-10 rounded-md bg-cyan-900 px-3 text-sm font-bold text-white hover:bg-cyan-950 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-cyan-800"
-        data-testid="report-save"
-        @click="save('html')"
+        class="min-h-10 rounded-md bg-cyan-900 px-3 text-sm font-bold text-white hover:bg-cyan-950 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-cyan-800 disabled:opacity-60"
+        :disabled="busy"
+        data-testid="report-print"
+        @click="print"
       >
-        {{ t("report.save") }}
-      </button>
-      <button type="button" :class="BUTTON" data-testid="report-print" @click="printReport">
         {{ t("report.print") }}
       </button>
-      <button type="button" :class="BUTTON" data-testid="report-export-json" @click="save('json')">
-        {{ t("report.exportJson") }}
+      <label class="text-xs font-bold text-slate-700">
+        {{ t("report.format") }}
+        <select
+          v-model="format"
+          class="mt-1 block min-h-10 rounded-md border border-slate-300 bg-white px-2.5 text-sm font-normal focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-cyan-800"
+          data-testid="report-format"
+        >
+          <option value="html">{{ t("report.formatHtml") }}</option>
+          <option value="json">{{ t("report.formatJson") }}</option>
+        </select>
+      </label>
+      <button type="button" :class="BUTTON" :disabled="busy" data-testid="report-save" @click="saveAs">
+        {{ t("report.saveAs") }}
       </button>
       <p class="m-0 basis-full text-xs leading-5 text-slate-600">{{ t("report.exportHint") }}</p>
       <p
-        v-if="savedTo"
-        class="m-0 basis-full rounded-md bg-emerald-50 px-2.5 py-2 text-xs font-medium text-emerald-900"
+        v-if="outcome.kind === 'working'"
+        class="m-0 basis-full rounded-md bg-slate-100 px-2.5 py-2 text-sm font-medium text-slate-800"
+        data-testid="report-working"
+      >
+        <SpinnerLabel :label="outcome.label" />
+      </p>
+      <p
+        v-else-if="outcome.kind === 'saved'"
+        class="m-0 basis-full break-all rounded-md border border-emerald-200 bg-emerald-50 px-2.5 py-2 text-sm font-semibold text-emerald-900"
         role="status"
         data-testid="report-saved"
       >
-        {{ t("report.savedTo", { path: savedTo }) }}
+        {{ t("report.savedTo", { path: outcome.path }) }}
       </p>
       <p
-        v-if="saveFailed"
-        class="m-0 basis-full rounded-md bg-rose-50 px-2.5 py-2 text-xs font-medium text-rose-900"
-        role="alert"
-        data-testid="report-save-failed"
+        v-else-if="outcome.kind === 'cancelled'"
+        class="m-0 basis-full rounded-md bg-slate-100 px-2.5 py-2 text-sm font-medium text-slate-700"
+        role="status"
+        data-testid="report-cancelled"
       >
-        {{ t("report.saveFailed") }}
+        {{ t("report.cancelled") }}
+      </p>
+      <p
+        v-else-if="outcome.kind === 'printing'"
+        class="m-0 basis-full rounded-md border border-emerald-200 bg-emerald-50 px-2.5 py-2 text-sm font-semibold text-emerald-900"
+        role="status"
+        data-testid="report-printing"
+      >
+        {{ t("report.printOpened") }}
+      </p>
+      <p
+        v-else-if="outcome.kind === 'error'"
+        class="m-0 basis-full rounded-md border border-rose-200 bg-rose-50 px-2.5 py-2 text-sm font-semibold text-rose-900"
+        role="alert"
+        data-testid="report-error"
+      >
+        {{ outcome.message }}
       </p>
     </div>
 

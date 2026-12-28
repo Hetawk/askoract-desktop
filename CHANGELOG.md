@@ -30,6 +30,12 @@ language.
   one is running. Otherwise the app says "No vision model is running".
 - **New frame.** A fixed top bar and a sidebar that collapses (Conversation,
   Sessions, Help, Patient kiosk). The app uses the full window width.
+- **Print and save fixed.** Print now opens the system print dialog (it did
+  nothing in the desktop window before). Save as opens a save dialog where
+  you choose the folder, name and format. Every press shows a result: saved
+  with the full path, cancelled, or an error.
+- **Staff exit, second way.** Five quick taps on **‹ Staff** also leave the
+  kiosk, for staff who cannot press and hold.
 - **Faster, with clear waiting states.** Replies appear word by word as they
   are written. The top bar shows whether the model and the database are
   connected. The launcher opens in a few seconds when nothing changed

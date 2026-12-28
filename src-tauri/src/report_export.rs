@@ -52,6 +52,49 @@ pub fn save_session_report(
     Ok(path.to_string_lossy().into_owned())
 }
 
+/// Ask where to save, then write the report there. The page never supplies
+/// a path: the person picks it in the system save dialog. `None` = cancelled.
+#[tauri::command]
+pub async fn save_session_report_as(
+    app: AppHandle,
+    file_name: String,
+    contents: String,
+) -> Result<Option<String>, String> {
+    use tauri_plugin_dialog::DialogExt;
+
+    let name = safe_report_file_name(&file_name).ok_or("report_name_invalid")?;
+    if contents.is_empty() || contents.len() > MAX_REPORT_BYTES {
+        return Err("report_size_invalid".to_owned());
+    }
+    let extension = if name.ends_with(".json") { "json" } else { "html" };
+    let mut dialog = app
+        .dialog()
+        .file()
+        .set_file_name(&name)
+        .add_filter(extension.to_uppercase(), &[extension]);
+    if let Ok(dir) = reports_dir(&app) {
+        if fs::create_dir_all(&dir).is_ok() {
+            dialog = dialog.set_directory(dir);
+        }
+    }
+    let Some(chosen) = dialog.blocking_save_file() else {
+        return Ok(None);
+    };
+    let path = chosen
+        .into_path()
+        .map_err(|_| "report_folder_unavailable".to_owned())?;
+    fs::write(&path, contents).map_err(|_| "report_write_failed".to_owned())?;
+    Ok(Some(path.to_string_lossy().into_owned()))
+}
+
+/// Open the system print dialog for this window. The page's print styles
+/// show only the report. (`window.print()` from the page is ignored by the
+/// macOS webview, so printing has to start here.)
+#[tauri::command]
+pub fn print_report(window: tauri::WebviewWindow) -> Result<(), String> {
+    window.print().map_err(|_| "print_failed".to_owned())
+}
+
 #[cfg(test)]
 mod tests {
     use super::safe_report_file_name;

@@ -3,8 +3,11 @@
 import { flushPromises } from "@vue/test-utils";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-const mocks = vi.hoisted(() => ({ save: vi.fn() }));
-vi.mock("../../services/reportExport", () => ({ saveReportFile: mocks.save }));
+const mocks = vi.hoisted(() => ({ save: vi.fn(), print: vi.fn() }));
+vi.mock("../../services/reportExport", () => ({
+  saveReportFileAs: mocks.save,
+  printReport: mocks.print,
+}));
 
 import { mountWithI18n } from "../../i18n/testUtils";
 import type { ConversationTurn } from "../../services/conversationTurns";
@@ -52,27 +55,53 @@ describe("sessions view", () => {
     expect(wrapper.find('[data-testid="session-report"]').exists()).toBe(false);
   });
 
-  it("saves a printable page and JSON locally and reports where", async () => {
-    mocks.save.mockResolvedValue("/Users/demo/Downloads/AskOrAct/report.html");
+  it("saves in the chosen format and names the file and folder", async () => {
+    mocks.save.mockResolvedValue("/Users/demo/Documents/report.html");
     const wrapper = mountWithI18n(SessionsView, { props: { turns } });
     await wrapper.get('[data-testid="report-save"]').trigger("click");
     await flushPromises();
     expect(mocks.save.mock.calls[0][0]).toMatch(/^askoract-session-.*\.html$/);
     expect(mocks.save.mock.calls[0][1]).toContain("<!doctype html>");
-    expect(wrapper.get('[data-testid="report-saved"]').text()).toContain("Downloads/AskOrAct");
-    await wrapper.get('[data-testid="report-export-json"]').trigger("click");
+    expect(wrapper.get('[data-testid="report-saved"]').text()).toContain(
+      "/Users/demo/Documents/report.html",
+    );
+    await wrapper.get('[data-testid="report-format"]').setValue("json");
+    await wrapper.get('[data-testid="report-save"]').trigger("click");
     await flushPromises();
+    expect(mocks.save.mock.calls[1][0]).toMatch(/\.json$/);
     expect(JSON.parse(mocks.save.mock.calls[1][1]).recommend_not_execute).toBe(true);
   });
 
-  it("shows an error when saving fails and prints through the system dialog", async () => {
-    mocks.save.mockRejectedValue(new Error("disk"));
-    const print = vi.spyOn(window, "print").mockImplementation(() => {});
+  it("never leaves a button press without a visible result", async () => {
     const wrapper = mountWithI18n(SessionsView, { props: { turns } });
+    const visible = () =>
+      ["report-working", "report-saved", "report-cancelled", "report-printing", "report-error"].some(
+        (id) => wrapper.find(`[data-testid="${id}"]`).exists(),
+      );
+
+    let finishSave: (value: string | null) => void = () => {};
+    mocks.save.mockReturnValue(new Promise((resolve) => (finishSave = resolve)));
+    await wrapper.get('[data-testid="report-save"]').trigger("click");
+    expect(wrapper.get('[data-testid="report-working"]').text()).toContain("choose where to save");
+    finishSave(null);
+    await flushPromises();
+    expect(wrapper.get('[data-testid="report-cancelled"]').text()).toContain("Nothing was saved");
+
+    mocks.save.mockRejectedValue(new Error("disk"));
     await wrapper.get('[data-testid="report-save"]').trigger("click");
     await flushPromises();
-    expect(wrapper.get('[data-testid="report-save-failed"]').text()).toContain("could not be saved");
+    expect(wrapper.get('[data-testid="report-error"]').text()).toContain("could not be saved");
+
+    mocks.print.mockResolvedValue(undefined);
     await wrapper.get('[data-testid="report-print"]').trigger("click");
-    expect(print).toHaveBeenCalledTimes(1);
+    await flushPromises();
+    expect(mocks.print).toHaveBeenCalledTimes(1);
+    expect(wrapper.get('[data-testid="report-printing"]').text()).toContain("print dialog was opened");
+
+    mocks.print.mockRejectedValue("print_failed");
+    await wrapper.get('[data-testid="report-print"]').trigger("click");
+    await flushPromises();
+    expect(wrapper.get('[data-testid="report-error"]').text()).toContain("could not be opened");
+    expect(visible()).toBe(true);
   });
 });
