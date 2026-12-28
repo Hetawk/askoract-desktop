@@ -182,10 +182,10 @@ const BAR_BUTTON =
       </p>
     </header>
 
-    <main class="flex min-h-0 flex-1 flex-col overflow-y-auto px-6 py-6">
+    <main class="flex min-h-0 flex-1 flex-col overflow-y-auto px-6 py-4 short:py-2">
       <div class="m-auto w-full max-w-6xl">
         <p v-if="step === 'path'" class="m-0 mb-2 text-xl font-semibold text-cyan-900">{{ t("kiosk.welcome") }}</p>
-        <h1 v-if="step !== 'done'" class="m-0 text-4xl font-bold leading-tight tracking-tight" data-testid="kiosk-question">
+        <h1 v-if="step !== 'done'" class="m-0 text-4xl font-bold leading-tight tracking-tight short:text-3xl" data-testid="kiosk-question">
           {{ t(`kiosk.${step}.question`) }}
         </h1>
         <p v-if="step !== 'done'" class="m-0 mt-2 text-xl leading-8 text-slate-600">{{ t(`kiosk.${step}.help`) }}</p>
@@ -221,9 +221,9 @@ const BAR_BUTTON =
           <KioskChoiceCard :title="t('kiosk.imaging.unsure')" :icon="ICONS.unsure" :selected="answers.imaging === 'unsure'" data-testid="kiosk-imaging-unsure" @choose="choose(() => (answers.imaging = 'unsure'))" />
         </div>
 
-        <KioskIdentityStep v-else-if="step === 'identity'" class="mt-8" :answers="answers" @update="answers = { ...answers, ...$event }" />
+        <KioskIdentityStep v-else-if="step === 'identity'" class="mt-4" :answers="answers" @update="answers = { ...answers, ...$event }" />
 
-        <div v-else-if="step === 'review'" class="mt-8">
+        <div v-else-if="step === 'review'" class="mt-4">
           <KioskReview :answers="answers" @edit="step = $event" />
           <p v-if="submitting" class="mt-4 mb-0 rounded-2xl bg-slate-100 px-5 py-4 text-xl font-semibold text-slate-800" data-testid="kiosk-submitting">
             <SpinnerLabel :label="t('kiosk.review.submitting')" />

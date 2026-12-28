@@ -36,10 +36,10 @@ const rows = computed(() => {
 
 <template>
   <dl class="m-0 divide-y divide-slate-200 rounded-2xl border border-slate-200 bg-white" data-testid="kiosk-review">
-    <div v-for="row in rows" :key="row.step" class="flex items-center gap-4 px-6 py-4">
+    <div v-for="row in rows" :key="row.step" class="flex items-center gap-4 px-6 py-2.5">
       <div class="min-w-0 flex-1">
         <dt class="text-base font-semibold text-slate-500">{{ row.label }}</dt>
-        <dd class="m-0 mt-0.5 whitespace-pre-wrap break-words text-xl leading-8 text-slate-900">{{ row.value }}</dd>
+        <dd class="m-0 whitespace-pre-wrap break-words text-xl leading-7 text-slate-900">{{ row.value }}</dd>
       </div>
       <button
         type="button"

@@ -22,16 +22,16 @@ const numberProblem = computed(
 const set = (patch: Partial<KioskAnswers>) => emit("update", patch);
 const value = (event: Event) => (event.target as HTMLInputElement).value;
 const FIELD =
-  "mt-2 min-h-16 w-full rounded-2xl border-2 border-slate-300 bg-white px-4 text-xl text-slate-900 focus-visible:border-cyan-700 focus-visible:outline-4 focus-visible:outline-offset-2 focus-visible:outline-cyan-700";
+  "mt-1 min-h-14 w-full rounded-2xl border-2 border-slate-300 bg-white px-4 text-xl text-slate-900 focus-visible:border-cyan-700 focus-visible:outline-4 focus-visible:outline-offset-2 focus-visible:outline-cyan-700";
 const LABEL = "block text-lg font-bold text-slate-900";
 </script>
 
 <template>
-  <div class="grid gap-5" data-testid="kiosk-identity">
-    <p class="m-0 rounded-2xl border border-amber-300 bg-amber-50 px-5 py-3 text-lg font-semibold text-amber-950" role="note" data-testid="kiosk-test-mode">
+  <div class="grid gap-3" data-testid="kiosk-identity">
+    <p class="m-0 rounded-2xl border border-amber-300 bg-amber-50 px-5 py-2 text-base font-semibold text-amber-950" role="note" data-testid="kiosk-test-mode">
       {{ t("kiosk.identity.testMode") }}
     </p>
-    <div class="grid gap-5 md:grid-cols-3">
+    <div class="grid gap-3 md:grid-cols-3">
       <label :class="LABEL">
         {{ t("kiosk.identity.familyName") }}
         <input :class="FIELD" type="text" autocomplete="off" :value="answers.familyName" data-testid="kiosk-family-name" @input="set({ familyName: value($event) })" />
@@ -53,7 +53,7 @@ const LABEL = "block text-lg font-bold text-slate-900";
           v-for="type in TYPES"
           :key="type"
           type="button"
-          class="min-h-16 rounded-2xl border-2 px-4 text-lg font-bold focus-visible:outline-4 focus-visible:outline-offset-2 focus-visible:outline-cyan-700"
+          class="min-h-14 rounded-2xl border-2 px-4 text-lg font-bold focus-visible:outline-4 focus-visible:outline-offset-2 focus-visible:outline-cyan-700"
           :class="answers.documentType === type ? 'border-cyan-800 bg-cyan-900 text-white' : 'border-slate-300 bg-white text-slate-800 hover:border-cyan-600'"
           :aria-pressed="answers.documentType === type"
           :data-testid="`kiosk-doc-type-${type}`"
@@ -64,7 +64,7 @@ const LABEL = "block text-lg font-bold text-slate-900";
       </div>
     </fieldset>
 
-    <div v-if="needsNumber" class="grid gap-5 md:grid-cols-3">
+    <div v-if="needsNumber" class="grid gap-3 md:grid-cols-3">
       <label :class="[LABEL, 'md:col-span-2']">
         {{ t("kiosk.identity.documentNumber") }}
         <input
@@ -88,6 +88,6 @@ const LABEL = "block text-lg font-bold text-slate-900";
         {{ t(`kiosk.identity.invalid.${answers.documentType}`) }}
       </p>
     </div>
-    <p class="m-0 text-lg leading-7 text-slate-600">{{ t("kiosk.identity.privacy") }}</p>
+    <p class="m-0 text-base leading-6 text-slate-600">{{ t("kiosk.identity.privacy") }}</p>
   </div>
 </template>
