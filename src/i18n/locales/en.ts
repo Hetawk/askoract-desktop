@@ -400,12 +400,12 @@ export const en = {
       done: "Done",
     },
     scan: {
-      label: "Scan or type the code on the slip",
-      placeholder: "Scan the QR code or barcode",
+      label: "Scan the slip, or type the visit number",
+      placeholder: "QR code, barcode, or a number like A-001",
       open: "Open",
       searching: "Looking for this visit…",
       found: "Opened visit {number}.",
-      notFound: "No visit matches this code. It may have expired.",
+      notFound: "No visit matches this code or number.",
       failed: "The code could not be checked. Try again.",
     },
     detail: {

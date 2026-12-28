@@ -399,12 +399,12 @@ export const zhCN: MessageSchema = {
       done: "已完成",
     },
     scan: {
-      label: "扫描或输入小票上的代码",
-      placeholder: "扫描二维码或条形码",
+      label: "扫描小票，或输入就诊号",
+      placeholder: "二维码、条形码，或如 A-001 的号码",
       open: "打开",
       searching: "正在查找这次就诊…",
       found: "已打开就诊 {number}。",
-      notFound: "没有与此代码匹配的就诊，代码可能已过期。",
+      notFound: "没有与此代码或号码匹配的就诊。",
       failed: "无法核对代码，请重试。",
     },
     detail: {

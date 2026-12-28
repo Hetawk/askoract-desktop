@@ -71,18 +71,40 @@ function kind(visit: QueueVisit): string {
   return t(`incoming.kind.${visit.visitType === "followup" ? "followup" : "first"}`);
 }
 
-/** A handheld scanner types the code and presses Enter, like a keyboard. */
+/** "a 001" and "A-001" are the same visit number. */
+function plain(text: string): string {
+  return text.replace(/[\s-]/g, "").toUpperCase();
+}
+
+function showFound(visit: QueueVisit) {
+  selectedId.value = visit.visitId;
+  scanMessage.value = t("incoming.scan.found", { number: visit.visitNumber });
+  code.value = "";
+}
+
+/**
+ * A handheld scanner types the slip's code and presses Enter, like a keyboard.
+ * Staff may also type the visit number of someone in today's list.
+ */
 async function openScanned() {
   const token = code.value.trim();
   if (!token) return;
+  const listed = props.visits.find((visit) => plain(visit.visitNumber) === plain(token));
+  if (listed) {
+    showFound(listed);
+    return;
+  }
+  // Slip codes are long; anything shorter was a number that is not in today's list.
+  if (token.length < 16) {
+    scanMessage.value = t("incoming.scan.notFound");
+    return;
+  }
   scanMessage.value = t("incoming.scan.searching");
   try {
     const visit = await fetchVisitByToken(token);
     if (visit) {
       scanned.value = visit;
-      selectedId.value = visit.visitId;
-      scanMessage.value = t("incoming.scan.found", { number: visit.visitNumber });
-      code.value = "";
+      showFound(visit);
     } else {
       scanMessage.value = t("incoming.scan.notFound");
     }

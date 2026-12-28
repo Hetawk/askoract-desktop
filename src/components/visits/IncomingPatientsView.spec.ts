@@ -105,6 +105,33 @@ describe("incoming patients", () => {
   });
 });
 
+describe("opening by visit number", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    api.fetchVisitDetail.mockImplementation(async (visitId: string) => visit({ visitId, visitNumber: visitId === "2" ? "R-001" : "A-001" }));
+  });
+
+  it("opens a listed visit typed in any case, without asking for a slip code", async () => {
+    const wrapper = mountWithI18n(IncomingPatientsView, {
+      props: { visits: [visit(), visit({ visitId: "2", visitNumber: "R-001" })], state: "ready" },
+    });
+    await wrapper.get(id("incoming-scan")).setValue("r001");
+    await wrapper.get("form").trigger("submit");
+    await flushPromises();
+    expect(wrapper.get(id("incoming-scan-message")).text()).toContain("R-001");
+    expect(wrapper.get(id("incoming-detail")).text()).toContain("R-001");
+    expect(api.fetchVisitByToken).not.toHaveBeenCalled();
+  });
+
+  it("says when no visit today has the number", async () => {
+    const wrapper = mountWithI18n(IncomingPatientsView, { props: { visits: [visit()], state: "ready" } });
+    await wrapper.get(id("incoming-scan")).setValue("Z-999");
+    await wrapper.get("form").trigger("submit");
+    expect(wrapper.get(id("incoming-scan-message")).text()).toContain("No visit matches");
+    expect(api.fetchVisitByToken).not.toHaveBeenCalled();
+  });
+});
+
 describe("connections and codes", () => {
   it("marks the hospital system as not connected and lists what it needs", async () => {
     api.fetchConnectors.mockResolvedValue([
