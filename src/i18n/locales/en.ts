@@ -399,6 +399,7 @@ export const en = {
       in_consultation: "In consultation",
       done: "Done",
     },
+    copy: { hint: "Click to copy", copied: "Copied", failed: "Could not copy" },
     scan: {
       label: "Scan the slip, or type the visit number",
       placeholder: "QR code, barcode, or a number like A-001",

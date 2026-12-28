@@ -398,6 +398,7 @@ export const zhCN: MessageSchema = {
       in_consultation: "就诊中",
       done: "已完成",
     },
+    copy: { hint: "点击复制", copied: "已复制", failed: "复制失败" },
     scan: {
       label: "扫描小票，或输入就诊号",
       placeholder: "二维码、条形码，或如 A-001 的号码",

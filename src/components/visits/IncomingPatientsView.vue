@@ -10,6 +10,7 @@ import {
   type VisitStatus,
 } from "../../services/visits";
 import SkeletonLines from "../ui/SkeletonLines.vue";
+import CopyNumber from "./CopyNumber.vue";
 
 /** Today's check-ins for staff: who is waiting, and what they told the kiosk. */
 const props = defineProps<{ visits: QueueVisit[]; state: QueueState }>();
@@ -169,7 +170,7 @@ const TONE: Record<VisitStatus, string> = {
 
       <article v-if="selected" class="flex min-h-0 flex-col gap-3 overflow-y-auto rounded-xl border border-slate-200 bg-white p-4" data-testid="incoming-detail">
         <div class="flex flex-wrap items-center gap-3">
-          <p class="m-0 text-5xl font-black leading-none tabular-nums text-cyan-900">{{ selected.visitNumber }}</p>
+          <CopyNumber :value="selected.visitNumber" />
           <div class="min-w-0 flex-1">
             <p class="m-0 text-lg font-bold text-slate-900">{{ detail ? [detail.familyName, detail.givenName].filter(Boolean).join(" ") || t("incoming.noName") : selected.displayName || t("incoming.noName") }}</p>
             <p class="m-0 text-sm text-slate-600">{{ time(selected.createdAt) }} · {{ kind(selected) }}</p>

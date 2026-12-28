@@ -132,6 +132,19 @@ describe("opening by visit number", () => {
   });
 });
 
+describe("copying the visit number", () => {
+  it("copies it with one click and says so", async () => {
+    api.fetchVisitDetail.mockImplementation(async () => visit());
+    const writeText = vi.fn().mockResolvedValue(undefined);
+    Object.defineProperty(navigator, "clipboard", { value: { writeText }, configurable: true });
+    const wrapper = mountWithI18n(IncomingPatientsView, { props: { visits: [visit()], state: "ready" } });
+    await wrapper.get(id("incoming-copy-number")).trigger("click");
+    await flushPromises();
+    expect(writeText).toHaveBeenCalledWith("A-001");
+    expect(wrapper.get(id("incoming-copy-number")).text()).toContain("Copied");
+  });
+});
+
 describe("connections and codes", () => {
   it("marks the hospital system as not connected and lists what it needs", async () => {
     api.fetchConnectors.mockResolvedValue([
