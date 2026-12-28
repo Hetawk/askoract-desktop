@@ -92,6 +92,9 @@ import {
 import {
   fetchModelStatus,
   resolveChatModel,
+  stillConnecting,
+  STARTUP_GRACE_MS,
+  STARTUP_RETRY_MS,
   type ModelStatus,
 } from "./services/modelStatus";
 import {
@@ -1017,15 +1020,28 @@ async function refreshApiStatus() {
 
 const connections = ref<ConnectionStatus | null>(null);
 async function refreshConnections() {
-  connections.value = await fetchConnectionStatus();
+  const status = await fetchConnectionStatus();
+  // Same grace at start as the model notice: "checking", not "not reachable".
+  if (status && !status.model && Date.now() - appStartedAt < STARTUP_GRACE_MS) {
+    connections.value = null;
+    window.setTimeout(() => void refreshConnections(), STARTUP_RETRY_MS);
+    return;
+  }
+  connections.value = status;
 }
 
+const appStartedAt = Date.now();
 let chatModelStatusRequestId = 0;
 async function refreshChatModelStatus() {
   const requestId = ++chatModelStatusRequestId;
   modelStatusChecking.value = true;
   const status = await fetchModelStatus();
   if (requestId !== chatModelStatusRequestId) {
+    return;
+  }
+  // While the tunnel is still coming up, keep the last good answer and look again soon.
+  if (stillConnecting(chatModel.value, status, Date.now() - appStartedAt)) {
+    window.setTimeout(() => void refreshChatModelStatus(), STARTUP_RETRY_MS);
     return;
   }
   modelStatus.value = status;

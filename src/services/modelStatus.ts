@@ -83,3 +83,19 @@ export function selectedModelUnreachable(
 ): boolean {
   return Boolean(status) && selected !== "configured" && !status!.reachable[selected];
 }
+
+/** How long after start an unreachable model is treated as "still connecting". */
+export const STARTUP_GRACE_MS = 25_000;
+export const STARTUP_RETRY_MS = 3_000;
+
+/**
+ * At start the SSH tunnel needs a few seconds. Until the grace time is over,
+ * an unreachable model means "check again soon", not "show an error".
+ */
+export function stillConnecting(
+  selected: ChatModel,
+  status: ModelStatus | null,
+  msSinceStart: number,
+): boolean {
+  return msSinceStart < STARTUP_GRACE_MS && (status === null || selectedModelUnreachable(selected, status));
+}

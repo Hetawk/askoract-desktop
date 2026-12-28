@@ -5,6 +5,8 @@ import {
   reachableAlternative,
   resolveChatModel,
   selectedModelUnreachable,
+  stillConnecting,
+  STARTUP_GRACE_MS,
 } from "./modelStatus";
 
 const payload = (reach8b: boolean, reach32b: boolean, external = false) => ({
@@ -73,5 +75,14 @@ describe("modelStatus", () => {
     expect(
       reachableAlternative("qwen3-8b", parseModelStatus(payload(false, false))),
     ).toBeNull();
+  });
+
+  it("treats an unreachable model at start as still connecting, then as an error", () => {
+    const down = parseModelStatus(payload(false, false));
+    const up = parseModelStatus(payload(true, false));
+    expect(stillConnecting("qwen3-8b", down, 2_000)).toBe(true);
+    expect(stillConnecting("qwen3-8b", null, 2_000)).toBe(true);
+    expect(stillConnecting("qwen3-8b", up, 2_000)).toBe(false);
+    expect(stillConnecting("qwen3-8b", down, STARTUP_GRACE_MS + 1)).toBe(false);
   });
 });
