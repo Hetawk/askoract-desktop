@@ -54,3 +54,20 @@ approved.
 The PNG and ICO dimensions and ICNS container structure were checked. Native
 icon rendering still requires review on Windows, macOS, and Linux; generating
 assets alone does not verify a platform bundle.
+
+## Robot-doctor artwork: provenance and use
+
+| File | Use |
+|---|---|
+| `docs/references/futuristic-robot-doctor-ui-assistant.png` | Reference only. It has English text in it, so it is not shown on patient screens. |
+| `src/assets/logo_futuristic-robot-doctor-ui-assistant.png` | Source for the app icon and the kiosk welcome picture (same robot, no text). |
+| `src/assets/kiosk-welcome.webp` | Optimised copy for the kiosk welcome screen (640 px high, WebP, about 50 KB). Made with `cwebp -q 84 -resize 0 640` from the `logo_` file. |
+
+Both source images were provided by the project owner and approved for use in
+the app on 28 December 2026 (owner's words: "Yes, use it"). **Their original
+source and licence are not recorded.** Find and record them before the app is
+distributed outside the project.
+
+The kiosk shows the picture as decoration only (empty `alt`, hidden from screen
+readers). If it cannot be loaded, `KioskWelcomeArt.vue` draws a simple figure
+from shapes instead.

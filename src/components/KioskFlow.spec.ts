@@ -30,11 +30,17 @@ describe("patient kiosk guided flow", () => {
     visits.createVisit.mockResolvedValue(ISSUED);
   });
 
-  it("starts with a welcome and one question, no camera and no staff links", () => {
+  it("starts with a welcome and one question, no camera and no staff links", async () => {
     const wrapper = mountWithI18n(KioskFlow);
     expect(wrapper.get(id("kiosk-question")).text()).toBe("How are you visiting today?");
     expect(wrapper.get(id("kiosk-progress")).text()).toBe("Step 1 of 5");
     expect(wrapper.find("video").exists()).toBe(false);
+    // The welcome picture is decoration: no text in it, hidden from screen readers.
+    const art = wrapper.get(id("kiosk-welcome-art"));
+    expect(art.attributes("aria-hidden")).toBe("true");
+    expect(art.get("img").attributes("alt")).toBe("");
+    await art.get("img").trigger("error");
+    expect(wrapper.find(id("kiosk-welcome-fallback")).exists()).toBe(true);
     expect(wrapper.text()).not.toContain("Capture face");
     expect(wrapper.text()).not.toContain("Sources");
     expect(wrapper.get(id("kiosk-back")).attributes("disabled")).toBeDefined();

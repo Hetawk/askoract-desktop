@@ -22,6 +22,7 @@ import KioskVisitSlip from "./kiosk/KioskVisitSlip.vue";
 import KioskPhotoDialog from "./kiosk/KioskPhotoDialog.vue";
 import KioskReview from "./kiosk/KioskReview.vue";
 import KioskVoiceField from "./kiosk/KioskVoiceField.vue";
+import KioskWelcomeArt from "./kiosk/KioskWelcomeArt.vue";
 import CornerControls from "./shell/CornerControls.vue";
 import SpinnerLabel from "./ui/SpinnerLabel.vue";
 
@@ -184,13 +185,22 @@ const BAR_BUTTON =
 
     <main class="flex min-h-0 flex-1 flex-col overflow-y-auto px-6 py-4 short:py-2">
       <div class="m-auto w-full max-w-6xl">
-        <p v-if="step === 'path'" class="m-0 mb-2 text-xl font-semibold text-cyan-900">{{ t("kiosk.welcome") }}</p>
-        <h1 v-if="step !== 'done'" class="m-0 text-4xl font-bold leading-tight tracking-tight short:text-3xl" data-testid="kiosk-question">
+        <div v-if="step === 'path'" class="mb-2 flex items-end justify-between gap-8">
+          <div class="min-w-0">
+            <p class="m-0 mb-2 text-xl font-semibold text-cyan-900">{{ t("kiosk.welcome") }}</p>
+            <h1 class="m-0 text-4xl font-bold leading-tight tracking-tight short:text-3xl" data-testid="kiosk-question">
+              {{ t("kiosk.path.question") }}
+            </h1>
+            <p class="m-0 mt-2 text-xl leading-8 text-slate-600">{{ t("kiosk.path.help") }}</p>
+          </div>
+          <KioskWelcomeArt class="hidden md:flex short:hidden" />
+        </div>
+        <h1 v-if="step !== 'done' && step !== 'path'" class="m-0 text-4xl font-bold leading-tight tracking-tight short:text-3xl" data-testid="kiosk-question">
           {{ t(`kiosk.${step}.question`) }}
         </h1>
-        <p v-if="step !== 'done'" class="m-0 mt-2 text-xl leading-8 text-slate-600">{{ t(`kiosk.${step}.help`) }}</p>
+        <p v-if="step !== 'done' && step !== 'path'" class="m-0 mt-2 text-xl leading-8 text-slate-600">{{ t(`kiosk.${step}.help`) }}</p>
 
-        <div v-if="step === 'path'" class="mt-8 grid gap-5 md:grid-cols-2">
+        <div v-if="step === 'path'" class="mt-4 grid gap-5 md:grid-cols-2">
           <KioskChoiceCard :title="t('kiosk.path.hospital')" :description="t('kiosk.path.hospitalHelp')" :icon="ICONS.hospital" :selected="answers.path === 'hospital'" data-testid="kiosk-path-hospital" @choose="choose(() => (answers = withPath(answers, 'hospital')))" />
           <KioskChoiceCard :title="t('kiosk.path.referral')" :description="t('kiosk.path.referralHelp')" :icon="ICONS.referral" :selected="answers.path === 'referral'" data-testid="kiosk-path-referral" @choose="choose(() => (answers = withPath(answers, 'referral')))" />
         </div>
