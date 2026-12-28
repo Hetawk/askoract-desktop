@@ -10,8 +10,12 @@ from __future__ import annotations
 import argparse
 import os
 import signal
+import socket
 import sys
+import threading
+import time
 from pathlib import Path
+from urllib.parse import urlsplit
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
@@ -90,12 +94,20 @@ def load_development_environment(
     """Load allowlisted keys without overriding the process environment.
 
     Preference order: existing ``os.environ`` → ``desktop/.env`` → parent
-    ``.env``. Returns the env files that existed (for diagnostics only).
+    ``.env``. The database is the exception: the core repo owns it, so the
+    parent ``DATABASE_URL`` wins over a (possibly stale) desktop copy.
+    Returns the env files that existed (for diagnostics only).
     """
     desktop = desktop_root or DESKTOP_ROOT
     parent = repo_root or REPO_ROOT
     candidates = [desktop / ".env", parent / ".env"]
     found: list[Path] = []
+    if "DATABASE_URL" not in os.environ and (parent / ".env").is_file():
+        parent_url = _parse_env_assignments(
+            (parent / ".env").read_text(encoding="utf-8")
+        ).get("DATABASE_URL", "")
+        if parent_url:
+            os.environ["DATABASE_URL"] = parent_url
     for path in candidates:
         if path.is_file():
             found.append(path)
@@ -145,6 +157,47 @@ def qwen_config_status() -> dict[str, bool]:
     }
 
 
+def database_endpoint() -> tuple[str, int] | None:
+    """Host and port of the configured database. Never returns or logs the URL."""
+    try:
+        parsed = urlsplit(os.environ.get("DATABASE_URL", "").strip())
+        host, port = parsed.hostname, parsed.port or 5432
+    except ValueError:
+        return None
+    return (host, port) if host else None
+
+
+def wait_for_database(timeout_seconds: float = 12.0) -> bool | None:
+    """True/False for reachable/not; None when no database is configured."""
+    endpoint = database_endpoint()
+    if endpoint is None:
+        return None
+    deadline = time.monotonic() + timeout_seconds
+    while True:
+        try:
+            with socket.create_connection(endpoint, timeout=1.5):
+                return True
+        except OSError:
+            if time.monotonic() >= deadline:
+                return False
+            time.sleep(0.5)
+
+
+def report_database(reachable: bool | None) -> None:
+    if reachable is None:
+        print("Database: not configured (optional; workflow status is not stored).")
+    elif reachable:
+        print("Database: reachable.")
+    else:
+        print(
+            "Database: NOT REACHABLE. The AskOrAct database is on the Spark and "
+            "is reached through the SSH tunnel (local port 15433). Check that "
+            "`ssh askoract` works and that askoract-postgres.service is running "
+            "there. Replies still work; workflow status is not stored.",
+            file=sys.stderr,
+        )
+
+
 def _raise_keyboard_interrupt(_signum: int, _frame: object) -> None:
     raise KeyboardInterrupt
 
@@ -188,7 +241,16 @@ def main() -> int:
     if args.migrate:
         from agent.cli import main as cli_main
 
-        return cli_main(["db", "migrate"])
+        # The database is reached through the tunnel, so open it first.
+        tunnel = start_spark_tunnel()
+        try:
+            reachable = wait_for_database()
+            report_database(reachable)
+            if reachable is False:
+                return 1
+            return cli_main(["db", "migrate"])
+        finally:
+            stop_spark_tunnel(tunnel)
 
     from agent.api.agent_api import serve_agent_api
 
@@ -196,6 +258,11 @@ def main() -> int:
     # SIGTERM must reach the finally block so the tunnel is closed on exit.
     signal.signal(signal.SIGTERM, _raise_keyboard_interrupt)
     tunnel = start_spark_tunnel()
+    threading.Thread(
+        target=lambda: report_database(wait_for_database()),
+        name="askoract-database-check",
+        daemon=True,
+    ).start()
     try:
         serve_agent_api(runs_root, host="127.0.0.1", port=args.port)
     except KeyboardInterrupt:

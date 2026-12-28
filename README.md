@@ -30,7 +30,10 @@ What it does, in order:
 2. Installs missing local dependencies, and says so first: `npm ci` here, and
    the AskOrAct API into `../.venv`. It never installs system software.
 3. Starts the local API on `127.0.0.1:8765`, which opens the SSH tunnel to the
-   Spark (`ssh askoract`, local ports 18800–18802).
+   Spark (`ssh askoract`): local ports 18800–18802 for the models and 15433
+   for the AskOrAct database. It prints whether the database is reachable.
+   The database setting is read from the core repo's `.env`; a `DATABASE_URL`
+   line in `desktop/.env` is ignored when the core has one.
 4. Reports whether a Spark model is answering.
 5. Opens the desktop window (the first build takes a few minutes).
 

@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
-"""SSH tunnel from loopback ports 18800-18802 to the Spark model services.
+"""SSH tunnel from loopback ports to the Spark: models (18800-18802) and the
+AskOrAct database (15433).
 
 The tunnel only forwards ports. It never starts or stops a model service on
 the Spark; those are on demand and managed with ops/spark-models/manage-qwen.sh.
@@ -9,6 +10,7 @@ from __future__ import annotations
 
 import os
 import shutil
+import socket
 import subprocess
 import sys
 import threading
@@ -18,7 +20,17 @@ SPARK_TUNNEL_FORWARDS = (
     ("18800", "18914"),
     ("18801", "18915"),
     ("18802", "18916"),
+    # AskOrAct PostgreSQL on the Spark (loopback there, loopback here).
+    ("15433", "5433"),
 )
+DATABASE_LOCAL_PORT = 15433
+
+
+def local_port_in_use(port: int, host: str = "127.0.0.1") -> bool:
+    """True when something already listens on the port (for example another tunnel)."""
+    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as probe:
+        probe.settimeout(0.5)
+        return probe.connect_ex((host, port)) == 0
 VISION_LOCAL_PORT = "18803"
 
 
@@ -74,7 +86,7 @@ class SparkTunnelSupervisor:
                 if process.poll() is None:
                     with self._process_lock:
                         self._process = process
-                    print("Spark model tunnel started on loopback ports 18800–18802.")
+                    print("Spark tunnel started (models 18800–18802, database 15433).")
                     while not self._stop_event.wait(0.5) and process.poll() is None:
                         pass
                     with self._process_lock:
@@ -131,6 +143,13 @@ def start_spark_tunnel() -> SparkTunnelSupervisor | None:
     if vision_port.isdigit():
         forwards.append((VISION_LOCAL_PORT, vision_port))
     for local_port, remote_port in forwards:
+        if local_port_in_use(int(local_port)):
+            # One busy port must not stop the other forwards from opening.
+            print(
+                f"Port {local_port} is already open on this computer (another "
+                "tunnel?); reusing it and not forwarding it again."
+            )
+            continue
         command.extend(
             ["-L", f"127.0.0.1:{local_port}:127.0.0.1:{remote_port}"]
         )

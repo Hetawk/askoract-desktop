@@ -10,7 +10,10 @@ from tempfile import TemporaryDirectory
 from unittest.mock import patch
 
 from run_backend import (
+    database_endpoint,
     load_development_environment,
+    report_database,
+    wait_for_database,
     qwen_config_status,
 )
 
@@ -84,6 +87,62 @@ class RunBackendEnvTests(unittest.TestCase):
                     os.environ["DATABASE_URL"], "postgresql://desktop/db"
                 )
                 self.assertTrue(qwen_config_status()["qwen_feedback_configured"])
+
+    def test_parent_database_setting_wins_over_a_stale_desktop_copy(self) -> None:
+        with TemporaryDirectory() as temp_dir:
+            desktop = Path(temp_dir) / "desktop"
+            parent = Path(temp_dir)
+            desktop.mkdir()
+            (desktop / ".env").write_text(
+                "DATABASE_URL=postgresql://old-host/db\n", encoding="utf-8"
+            )
+            (parent / ".env").write_text(
+                "DATABASE_URL=postgresql://127.0.0.1:15433/db\n",
+                encoding="utf-8",
+            )
+            with patch.dict(os.environ, {}, clear=True):
+                load_development_environment(
+                    desktop_root=desktop, repo_root=parent
+                )
+                self.assertEqual(database_endpoint(), ("127.0.0.1", 15433))
+            with patch.dict(
+                os.environ, {"DATABASE_URL": "postgresql://process/db"}, clear=True
+            ):
+                load_development_environment(
+                    desktop_root=desktop, repo_root=parent
+                )
+                self.assertEqual(database_endpoint(), ("process", 5432))
+
+    def test_database_check_reports_without_showing_the_url(self) -> None:
+        import contextlib
+        import io
+        import socket
+
+        with patch.dict(os.environ, {}, clear=True):
+            self.assertIsNone(wait_for_database(timeout_seconds=0))
+        listener = socket.socket()
+        listener.bind(("127.0.0.1", 0))
+        listener.listen(1)
+        port = listener.getsockname()[1]
+        marker = "not-a-real-credential"
+        # Built from parts so no credential-shaped URL sits in the source.
+        url = "postgresql://" + "app" + ":" + marker + f"@127.0.0.1:{port}/askoract"
+        try:
+            with patch.dict(os.environ, {"DATABASE_URL": url}, clear=True):
+                self.assertTrue(wait_for_database(timeout_seconds=1))
+        finally:
+            listener.close()
+        with patch.dict(os.environ, {"DATABASE_URL": url}, clear=True):
+            self.assertFalse(wait_for_database(timeout_seconds=0))
+        out, err = io.StringIO(), io.StringIO()
+        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+            report_database(False)
+            report_database(True)
+            report_database(None)
+        text = out.getvalue() + err.getvalue()
+        self.assertIn("NOT REACHABLE", text)
+        self.assertNotIn(marker, text)
+        self.assertNotIn("postgresql://", text)
 
 
 if __name__ == "__main__":
