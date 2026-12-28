@@ -85,6 +85,8 @@ describe("sessions view", () => {
     expect(more).toContain("For another system or research");
     expect(more).toContain("Opens in Excel or WPS");
     await wrapper.get('[data-testid="report-save-json"]').trigger("click");
+    // The checksum is computed by the platform's crypto, which finishes on its own schedule.
+    await vi.waitFor(() => expect(mocks.save).toHaveBeenCalledTimes(1));
     await flushPromises();
     const exported = JSON.parse(mocks.save.mock.calls[0][1]);
     expect(exported.schema).toBe("askoract.session-export.v1");
@@ -122,6 +124,7 @@ describe("sessions view", () => {
     expect(wrapper.get('[data-testid="data-export-json"]').attributes("disabled")).toBeDefined();
     await wrapper.get('[data-testid="data-export-from"]').setValue("");
     await wrapper.get('[data-testid="data-export-json"]').trigger("click");
+    await vi.waitFor(() => expect(mocks.save).toHaveBeenCalledTimes(1));
     await flushPromises();
     expect(JSON.parse(mocks.save.mock.calls[0][1]).session_count).toBe(2);
     expect(wrapper.get('[data-testid="data-export-saved"]').text()).toContain("range.json");
