@@ -572,7 +572,7 @@ export const en = {
     title: "Sources & evidence",
     subtitle: "Where recommendations and medication information come from",
     loading: "Loading sources…",
-    error: "Could not load evidence sources.",
+    error: "Evidence sources are not connected yet.",
     ready: "Interface ready",
     notConfigured: "Source datasets not connected",
     emptyGroup: "No sources yet",

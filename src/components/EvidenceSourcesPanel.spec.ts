@@ -55,6 +55,6 @@ describe("EvidenceSourcesPanel", () => {
     const wrapper = mountWithI18n(EvidenceSourcesPanel);
     await flushPromises();
 
-    expect(wrapper.text()).toContain("Could not load evidence sources.");
+    expect(wrapper.text()).toContain("Evidence sources are not connected yet.");
   });
 });

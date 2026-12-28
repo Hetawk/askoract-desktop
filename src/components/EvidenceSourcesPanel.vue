@@ -62,7 +62,7 @@ onMounted(load);
     </p>
     <p
       v-else-if="state === 'error'"
-      class="mb-0 text-xs leading-5 text-red-700"
+      class="mb-0 text-xs leading-5 text-slate-600"
       role="alert"
     >
       {{ t("evidence.error") }}

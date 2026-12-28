@@ -545,7 +545,7 @@ export const zhCN: MessageSchema = {
     title: "证据与来源",
     subtitle: "辅助诊疗意见和用药信息的出处",
     loading: "正在加载来源…",
-    error: "无法加载证据来源。",
+    error: "证据来源尚未接入。",
     ready: "接口已就绪",
     notConfigured: "来源数据集未接入",
     emptyGroup: "暂无来源",
