@@ -67,6 +67,19 @@ describe("validateTranscriptDraft", () => {
   });
 });
 
+describe("validateTranscriptDraft in Chinese", () => {
+  it("accepts a Chinese sentence, which has no spaces between words", () => {
+    const result = validateTranscriptDraft("患者头痛两天，下一步怎么办？");
+    expect(result.ok).toBe(true);
+  });
+
+  it("still rejects very short Chinese text and known silence phantoms", () => {
+    expect(validateTranscriptDraft("你好")).toEqual({ ok: false, code: "too_short" });
+    expect(validateTranscriptDraft("谢谢观看")).toEqual({ ok: false, code: "noise" });
+    expect(validateTranscriptDraft("请不吝点赞 订阅 转发")).toEqual({ ok: false, code: "noise" });
+  });
+});
+
 describe("sanitizeHeardHint", () => {
   it("hides silence phantoms so the hint never shows 'Thank you.'", () => {
     for (const phantom of ["Thank you.", "[BLANK_AUDIO]", "you", "Thanks for watching.", " . ", "x", ""]) {

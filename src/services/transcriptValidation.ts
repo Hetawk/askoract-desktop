@@ -29,7 +29,19 @@ const NOISE_PATTERNS: RegExp[] = [
   /^(gunshot\.?)$/i,
   /^(\[?\s*silence\s*\]?\.?)$/i,
   /^(uh+|um+|ah+|hmm+|mhm+)\.?$/i,
+  // Common Whisper silence phantoms in Chinese.
+  /^(谢谢(观看|收看|大家)?[。.!！]?)$/,
+  /^(请?(不吝)?点赞.{0,12}(订阅|关注).*)$/,
+  /^(字幕.{0,20})$/,
 ];
+
+/** Chinese has no spaces between words, so count characters instead. */
+const CJK_CHAR_RE = /[\u3400-\u9fff\uf900-\ufaff]/g;
+export const MIN_TRANSCRIPT_CJK_CHARS = 4;
+
+function cjkCharCount(text: string): number {
+  return (text.match(CJK_CHAR_RE) ?? []).length;
+}
 
 function wordCount(text: string): number {
   return text.split(/\s+/).filter(Boolean).length;
@@ -57,6 +69,10 @@ export function validateTranscriptDraft(raw: string): TranscriptValidationResult
 
   if (NOISE_PATTERNS.some((pattern) => pattern.test(normalized))) {
     return { ok: false, code: "noise" };
+  }
+
+  if (cjkCharCount(normalized) >= MIN_TRANSCRIPT_CJK_CHARS) {
+    return { ok: true, normalized };
   }
 
   if (normalized.length < MIN_TRANSCRIPT_CHARS || wordCount(normalized) < MIN_TRANSCRIPT_WORDS) {

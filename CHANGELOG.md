@@ -17,6 +17,13 @@ language.
   macOS asks under the name "AskOrAct Desktop" and lists it in Privacy &
   Security. The blocked-camera and blocked-microphone messages now name the
   exact setting to switch on.
+- **English and Chinese together.** On-device Whisper now transcribes in the
+  chosen speech language (it was fixed to English). Chinese turns are no
+  longer rejected as too short. Switching the screen language also switches
+  the speech language and picks a matching voice. Replies come back in the
+  language of the turn.
+- **Patient kiosk and review screens.** The teammates' kiosk (opt-in from the
+  top bar) and synthetic recommendation review are merged.
 - **One command to run.** `npm run acuract` (or double-click `Acuract.command`,
   `Acuract.bat`, `Acuract.sh`) installs missing local dependencies, opens the
   tunnel, starts the API and the window, and stops them on exit.

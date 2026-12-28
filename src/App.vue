@@ -66,6 +66,11 @@ import {
   type SpeechLanguage,
 } from "./services/speechLanguage";
 import {
+  pickSparkVoice,
+  speechLanguageForLocale,
+  systemVoiceMatchesLanguage,
+} from "./services/voiceLanguage";
+import {
   fetchModelStatus,
   resolveChatModel,
   type ModelStatus,
@@ -425,8 +430,11 @@ async function applyWindowTitle() {
   }
 }
 
-watch(locale, () => {
+watch(locale, (next) => {
   void applyWindowTitle();
+  // English and Chinese are both primary: speech follows the screen language.
+  // It can still be set on its own in Advanced settings.
+  setSpeechLanguage(speechLanguageForLocale(next));
 });
 
 watch(draftText, () => {
@@ -992,6 +1000,7 @@ async function refreshSparkVoiceModels() {
     ) {
       setSpeechOutputVoice(models.voices[0].id);
     }
+    alignVoicesWithSpeechLanguage();
   } catch {
     if (requestId === sparkVoiceCheckRequestId) {
       sparkWhisperAvailable.value = false;
@@ -1659,6 +1668,27 @@ function setSpeechLanguage(lang: SpeechLanguage) {
   speechLanguage.value = lang;
   persistSpeechLanguage(lang);
   syncSpeechInputPreferences();
+  alignVoicesWithSpeechLanguage();
+}
+
+/** Never read a Chinese reply with an English voice, or the other way round. */
+function alignVoicesWithSpeechLanguage() {
+  const sparkVoice = pickSparkVoice(
+    sparkVoices.value,
+    speechLanguage.value,
+    speechOutputVoice.value,
+  );
+  if (sparkVoice && sparkVoice !== speechOutputVoice.value) {
+    setSpeechOutputVoice(sparkVoice);
+  }
+  if (systemSpeechVoice.value) {
+    const pinned = window.speechSynthesis
+      ?.getVoices()
+      .find((voice) => voice.voiceURI === systemSpeechVoice.value);
+    if (!systemVoiceMatchesLanguage(pinned?.lang, speechLanguage.value)) {
+      setSystemSpeechVoice("");
+    }
+  }
 }
 
 function setChatModel(model: ChatModel) {

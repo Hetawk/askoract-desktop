@@ -116,11 +116,30 @@ pub fn wake_decode_settings(wake_phrase: Option<&str>) -> DecodeSettings {
 }
 
 pub fn turn_decode_settings() -> DecodeSettings {
+    turn_decode_settings_for(SPEECH_LANGUAGE_EN)
+}
+
+/// Whisper language code for the user's speech language (English, Chinese, French).
+pub fn whisper_language(speech_language: u8) -> &'static str {
+    match speech_language {
+        SPEECH_LANGUAGE_ZH => "zh",
+        SPEECH_LANGUAGE_FR => "fr",
+        _ => "en",
+    }
+}
+
+pub fn turn_decode_settings_for(speech_language: u8) -> DecodeSettings {
+    let language = whisper_language(speech_language);
     DecodeSettings {
-        initial_prompt: TURN_PROMPT.to_owned(),
-        // Pin English for short interim clips. Auto-detect on ~0.5–1s audio
-        // often returns empty/phantoms, which left Listening with no live words.
-        language: Some("en"),
+        // The English product prompt would pull Chinese or French speech toward English.
+        initial_prompt: if language == "en" {
+            TURN_PROMPT.to_owned()
+        } else {
+            String::new()
+        },
+        // Pin the chosen language for short interim clips. Auto-detect on ~0.5–1s
+        // audio often returns empty/phantoms, which left Listening with no live words.
+        language: Some(language),
         single_segment: true,
         no_speech_thold: 0.45,
         suppress_blank: true,
@@ -188,7 +207,11 @@ impl TurnDecoder {
         &mut self,
         context: &WhisperContext,
         pcm: &[f32],
+        speech_language: u8,
     ) -> Result<Option<String>, &'static str> {
+        if self.settings.language != Some(whisper_language(speech_language)) {
+            self.settings = turn_decode_settings_for(speech_language);
+        }
         let tokens = self.cache.tokens_for(context, &self.settings.initial_prompt);
         let raw = transcribe_with_options(context, pcm, &self.settings, tokens)?;
         if is_prompt_echo(&raw, &self.settings.initial_prompt) {
@@ -631,7 +654,11 @@ pub fn run_voice_worker(
                 // chunk so the Live transcript never looks stuck.
                 last_partial_len = turn_segment.len();
                 let pcm = Zeroizing::new(resample_linear(&turn_segment, sample_rate, SAMPLE_RATE));
-                match turn_decoder.decode_clean(&context, &pcm)? {
+                match turn_decoder.decode_clean(
+                    &context,
+                    &pcm,
+                    control.speech_language.load(Ordering::Acquire),
+                )? {
                     Some(text) => {
                         if whisper_verbose() {
                             voice_log!(
@@ -766,7 +793,7 @@ fn transcribe_turn_chunk(
         emit_state(app, "transcribing")?;
         transcribe_spark_whisper(&pcm, speech_language.load(Ordering::Acquire), spark_client)?
     } else {
-        decoder.decode_clean(context, &pcm)?
+        decoder.decode_clean(context, &pcm, speech_language.load(Ordering::Acquire))?
     };
     match transcript {
         Some(clean) => emit_transcript(app, clean)?,
@@ -1126,6 +1153,16 @@ mod tests {
         assert!(!is_prompt_echo("Hey accurate", WAKE_PROMPT_DEFAULT));
         assert!(is_prompt_echo("Glossary: Acuract.", WAKE_PROMPT_DEFAULT));
         assert!(is_prompt_echo("AskOrAct clinical assistant.", TURN_PROMPT));
+    }
+
+    #[test]
+    fn turn_mode_follows_the_chosen_speech_language() {
+        let zh = turn_decode_settings_for(SPEECH_LANGUAGE_ZH);
+        assert_eq!(zh.language, Some("zh"));
+        assert!(zh.initial_prompt.is_empty());
+        assert_eq!(turn_decode_settings_for(SPEECH_LANGUAGE_FR).language, Some("fr"));
+        assert_eq!(turn_decode_settings_for(SPEECH_LANGUAGE_EN).language, Some("en"));
+        assert_eq!(whisper_language(99), "en");
     }
 
     #[test]
