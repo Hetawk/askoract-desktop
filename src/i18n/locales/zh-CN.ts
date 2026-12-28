@@ -93,8 +93,9 @@ export const zhCN: MessageSchema = {
     speechFr: "FR",
     chatModel: "回复模型",
     chatModelHint:
-      "选择 Spark 进行本地推理，或明确选择已配置的备用端点。备用端点可能是远程服务。",
-    configuredChatModel: "已配置端点 · 可能为远程服务",
+      "回复来自我们在 Spark 上的 Qwen 模型（通过 SSH 隧道）。只有在本地 API 中明确开启后，这里才会出现外部付费端点。",
+    configuredChatModel: "外部端点 · 付费远程服务",
+    sparkModelOffline: "{model} · Spark（无法连接）",
     speechInputModel: "语音识别",
     speechInputModelHint:
       "Whisper Tiny 保留在本机。仅选择 Spark Whisper Base 时，录制音频才会通过专用 SSH 隧道发送到 Spark。",
@@ -298,7 +299,19 @@ export const zhCN: MessageSchema = {
       too_bright: "过亮 — 建议重新拍摄",
     },
   },
+  spark: {
+    unreachableTitle: "无法连接 Spark 上的 {model}",
+    unreachableBody:
+      "目前无法生成回复。请检查网络和通往 Spark 的 SSH 隧道，并确认模型服务已在 Spark 上运行。本应用不会启动或停止 Spark 模型。",
+    alternativeBody: "Spark 上的 {model} 可以使用。请切换到该模型，或在 Spark 上启动所选模型。",
+    useModel: "使用 {model}",
+    checkAgain: "重新检查",
+    checking: "正在检查…",
+  },
   feedback: {
+    errorTitle: "未能生成回复",
+    retryReply: "重试",
+    dismissError: "关闭",
     eyebrow: "回复",
     title: "AskOrAct 反馈",
     generating: "正在生成仅建议回复…",

@@ -117,6 +117,13 @@ Askoract Git repository ignores it; the desktop repository owns its code,
 dependencies, and release history. See
 [`ADR-0001-desktop-stack-and-repository.md`](./decisions/ADR-0001-desktop-stack-and-repository.md).
 
+Replies come from our own Qwen models on the Spark (default Qwen3-8B) through
+the SSH tunnel that the local API opens. An external endpoint is used only
+when `ASKORACT_ALLOW_EXTERNAL_MODEL=1` is set for the API; it is hidden in the
+UI otherwise. The app shows a notice when the selected Spark model does not
+answer, and shows reply errors with a Try again button. The launcher never
+starts or stops model services on the Spark.
+
 The demo API supports feedback only for synthetic, non-sensitive text. It
 does not persist feedback requests or transcripts on the server. The desktop
 app keeps completed turn text locally (SQLite in Tauri; localStorage for

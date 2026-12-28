@@ -28,6 +28,8 @@ import {
   runDoctorSetup,
   runPreflightDoctor,
 } from "./doctor.mjs";
+import { ensureNodeModules, ensurePythonApi } from "./bootstrap.mjs";
+import { formatSparkReport, waitForSpark } from "./spark.mjs";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const argv = process.argv.slice(2);
@@ -41,6 +43,9 @@ const READY_TIMEOUT_MS = 30_000;
 
 /** @type {import('node:child_process').ChildProcess | null} */
 let backendChild = null;
+/** The window/Vite process tree this launcher started (own process group on POSIX). */
+/** @type {import('node:child_process').ChildProcess | null} */
+let frontendChild = null;
 let cleaningUp = false;
 /** @type {string | null} */
 let tempTauriConfigPath = null;
@@ -49,7 +54,8 @@ function printHelp() {
   console.log(`AskOrAct Desktop — ./commands
 
 Usage (same on Windows, macOS, and Linux):
-  ./commands                 Start API + native Tauri window when ready (else Vite fallback + doctor)
+  ./commands                 Install missing local deps, open the Spark tunnel, start the API
+                             and the native window (else Vite fallback + doctor)
   ./commands dev [flags]     Same as default
   ./commands doctor [--json] Check Node, Python/API, Rust, libclang, MSVC/C++, CMake, WebView2, Whisper model
   ./commands setup [--yes]   Guided setup for missing items (prompts unless --yes is passed)
@@ -74,6 +80,7 @@ Production users:
   Install the packaged desktop app from GitHub Releases or the website Download page.
 
 npm aliases:
+  npm run acuract            → ./commands (one command: set up, tunnel, API, window)
   npm run start              → ./commands
   npm run start:vite         → ./commands --vite
   npm run start:tauri        → ./commands --tauri
@@ -86,12 +93,21 @@ function run(command, commandArgs, options = {}) {
   return new Promise((resolve, reject) => {
     const child = spawn(command, commandArgs, {
       cwd: root,
-      stdio: "inherit",
+      // A separate process group must not read the terminal (it would be suspended).
+      stdio: options.owned && !isWin ? ["ignore", "inherit", "inherit"] : "inherit",
       env: { ...process.env, ...options.env },
       shell: Boolean(options.shell),
+      // Own process group, so cleanup can stop the whole tree (npm → tauri → app, Vite).
+      detached: Boolean(options.owned) && !isWin,
     });
+    if (options.owned) frontendChild = child;
     child.on("error", reject);
     child.on("exit", (code, signal) => {
+      if (frontendChild === child) frontendChild = null;
+      if (signal && cleaningUp) {
+        resolve(0);
+        return;
+      }
       if (signal) {
         reject(new Error(`Process killed by signal ${signal}`));
         return;
@@ -152,7 +168,10 @@ export function classifyApiHealth(response) {
   ) {
     return "unavailable";
   }
-  return /"feedback_model_selection_supported"\s*:\s*true/.test(response.body)
+  // Older APIs could fall back to the paid endpoint; only reuse one that
+  // defaults to our Spark models and can report their status.
+  return /"feedback_model_selection_supported"\s*:\s*true/.test(response.body) &&
+    /"feedback_model_status_supported"\s*:\s*true/.test(response.body)
     ? "ready"
     : "outdated";
 }
@@ -256,6 +275,24 @@ function stopOwnedBackend() {
   }
 }
 
+function stopOwnedFrontend() {
+  const child = frontendChild;
+  frontendChild = null;
+  if (!child || child.exitCode !== null || !child.pid) return;
+  try {
+    if (isWin) {
+      spawn("taskkill", ["/pid", String(child.pid), "/T", "/F"], {
+        stdio: "ignore",
+        shell: true,
+      });
+    } else {
+      process.kill(-child.pid, "SIGTERM");
+    }
+  } catch {
+    // Best-effort cleanup only.
+  }
+}
+
 function removeTempTauriConfig() {
   if (!tempTauriConfigPath) return;
   try {
@@ -270,6 +307,7 @@ function removeTempTauriConfig() {
 function cleanup() {
   if (cleaningUp) return;
   cleaningUp = true;
+  stopOwnedFrontend();
   stopOwnedBackend();
   removeTempTauriConfig();
 }
@@ -386,8 +424,19 @@ async function runDev(args) {
     cleanup();
     process.exit(143);
   });
+  // Closing the terminal window (double-click launchers) must stop the API too.
+  process.on("SIGHUP", () => {
+    cleanup();
+    process.exit(129);
+  });
 
-  const doctor = await runPreflightDoctor({ rootDir: root });
+  const nodeSetup = await ensureNodeModules({ rootDir: root });
+  if (!nodeSetup.ok) process.exit(1);
+  let doctor = await runPreflightDoctor({ rootDir: root });
+  const pythonSetup = await ensurePythonApi(doctor, { rootDir: root });
+  if (pythonSetup.installed) {
+    doctor = await runPreflightDoctor({ rootDir: root });
+  }
   const decision = decideFrontend({ args, tauriReady: doctor.tauriReady });
   if (!decision.ok) {
     if (decision.printDoctor) {
@@ -404,7 +453,7 @@ async function runDev(args) {
     console.log("Reusing the local AskOrAct feedback API (http://127.0.0.1:8765).");
   } else if (existingApiStatus === "outdated") {
     console.error(
-      "An older AskOrAct API is using port 8765 and does not support model selection. Stop that API process, then relaunch; this app will not send a transcript to it.",
+      "An older AskOrAct API is using port 8765 and does not default to the Spark models. Stop that API process, then relaunch; this app will not send a transcript to it.",
     );
     process.exit(1);
   } else {
@@ -427,6 +476,10 @@ async function runDev(args) {
       }
       process.exit(1);
     }
+  }
+
+  for (const line of formatSparkReport(await waitForSpark())) {
+    console.log(line);
   }
 
   const cargoTargetDev = path.join(root, "src-tauri", "target", "dev");
@@ -478,6 +531,7 @@ async function runDev(args) {
       exitCode = await run("npm", tauriArgs, {
         env: tauriEnv,
         shell: isWin,
+        owned: true,
       });
     } else {
       if (decision.fallback) {
@@ -522,6 +576,7 @@ async function runDev(args) {
         exitCode = await run("npm", ["run", "dev"], {
           env: captureSurfaceEnv,
           shell: isWin,
+          owned: true,
         });
       }
     }

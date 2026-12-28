@@ -20,9 +20,21 @@ describe("run/commands orchestrator logic", () => {
           ok: true,
           clinical_readiness: false,
           feedback_model_selection_supported: true,
+          feedback_model_status_supported: true,
         }),
       }),
     ).toBe("ready");
+    expect(
+      classifyApiHealth({
+        ok: true,
+        statusCode: 200,
+        body: JSON.stringify({
+          ok: true,
+          clinical_readiness: false,
+          feedback_model_selection_supported: true,
+        }),
+      }),
+    ).toBe("outdated");
     expect(
       classifyApiHealth({
         ok: true,

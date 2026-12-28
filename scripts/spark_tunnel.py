@@ -1,0 +1,151 @@
+#!/usr/bin/env python3
+"""SSH tunnel from loopback ports 18800-18802 to the Spark model services.
+
+The tunnel only forwards ports. It never starts or stops a model service on
+the Spark; those are on demand and managed with ops/spark-models/manage-qwen.sh.
+"""
+
+from __future__ import annotations
+
+import os
+import shutil
+import subprocess
+import sys
+import threading
+from collections.abc import Callable
+
+SPARK_TUNNEL_FORWARDS = (
+    ("18800", "18914"),
+    ("18801", "18915"),
+    ("18802", "18916"),
+)
+
+
+class SparkTunnelSupervisor:
+    def __init__(
+        self,
+        command: list[str],
+        *,
+        popen: Callable[..., subprocess.Popen[bytes]] = subprocess.Popen,
+        retry_initial_seconds: float = 1,
+        retry_max_seconds: float = 30,
+    ) -> None:
+        self._command = command
+        self._popen = popen
+        self._retry_initial_seconds = retry_initial_seconds
+        self._retry_max_seconds = retry_max_seconds
+        self._stop_event = threading.Event()
+        self._process_lock = threading.Lock()
+        self._process: subprocess.Popen[bytes] | None = None
+        self._thread: threading.Thread | None = None
+
+    def start(self) -> SparkTunnelSupervisor:
+        self._thread = threading.Thread(
+            target=self._run,
+            name="askoract-spark-tunnel",
+            daemon=True,
+        )
+        self._thread.start()
+        return self
+
+    def _run(self) -> None:
+        retry_delay = self._retry_initial_seconds
+        while not self._stop_event.is_set():
+            try:
+                process = self._popen(
+                    self._command,
+                    stdin=subprocess.DEVNULL,
+                    stdout=subprocess.DEVNULL,
+                    stderr=subprocess.DEVNULL,
+                    start_new_session=True,
+                )
+            except OSError as error:
+                print(
+                    f"Spark model tunnel unavailable: {error.__class__.__name__}; retrying.",
+                    file=sys.stderr,
+                )
+                process = None
+
+            if process is not None:
+                if self._stop_event.wait(0.2):
+                    stop_spark_tunnel_process(process)
+                    return
+                if process.poll() is None:
+                    with self._process_lock:
+                        self._process = process
+                    print("Spark model tunnel started on loopback ports 18800–18802.")
+                    while not self._stop_event.wait(0.5) and process.poll() is None:
+                        pass
+                    with self._process_lock:
+                        if self._process is process:
+                            self._process = None
+                    if self._stop_event.is_set():
+                        stop_spark_tunnel_process(process)
+                        return
+                    print("Spark model tunnel disconnected; retrying.", file=sys.stderr)
+                else:
+                    print(
+                        "Spark model tunnel could not be established; retrying.",
+                        file=sys.stderr,
+                    )
+
+            if self._stop_event.wait(retry_delay):
+                return
+            retry_delay = min(retry_delay * 2, self._retry_max_seconds)
+
+    def stop(self) -> None:
+        self._stop_event.set()
+        with self._process_lock:
+            process = self._process
+        stop_spark_tunnel_process(process)
+        if self._thread is not None:
+            self._thread.join(timeout=5)
+
+
+def start_spark_tunnel() -> SparkTunnelSupervisor | None:
+    target = os.environ.get("ASKORACT_SPARK_SSH_TARGET", "").strip()
+    if not target:
+        return None
+    ssh = shutil.which("ssh")
+    if not ssh:
+        print("Spark model tunnel unavailable: ssh executable not found.", file=sys.stderr)
+        return None
+
+    command = [
+        ssh,
+        "-N",
+        "-o",
+        "BatchMode=yes",
+        "-o",
+        "ConnectTimeout=5",
+        "-o",
+        "ExitOnForwardFailure=yes",
+        "-o",
+        "ServerAliveInterval=15",
+        "-o",
+        "ServerAliveCountMax=3",
+    ]
+    for local_port, remote_port in SPARK_TUNNEL_FORWARDS:
+        command.extend(
+            ["-L", f"127.0.0.1:{local_port}:127.0.0.1:{remote_port}"]
+        )
+    command.append(target)
+    return SparkTunnelSupervisor(command).start()
+
+
+def stop_spark_tunnel_process(process: subprocess.Popen[bytes] | None) -> None:
+    if process is None or process.poll() is not None:
+        return
+    process.terminate()
+    try:
+        process.wait(timeout=5)
+    except subprocess.TimeoutExpired:
+        process.kill()
+        process.wait(timeout=5)
+
+
+def stop_spark_tunnel(
+    supervisor: SparkTunnelSupervisor | None,
+) -> None:
+    if supervisor is not None:
+        supervisor.stop()

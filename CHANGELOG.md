@@ -7,6 +7,16 @@ language.
 
 ## Unreleased
 
+- **Our own models by default.** Replies always come from the Qwen models on
+  the Spark unless an external endpoint is switched on with
+  `ASKORACT_ALLOW_EXTERNAL_MODEL=1`. The external option is hidden otherwise.
+- **Clear Spark status.** When the selected Spark model does not answer, the
+  app shows a notice with a Check again button, and offers the other Spark
+  model if that one is up.
+- **One command to run.** `npm run acuract` (or double-click `Acuract.command`,
+  `Acuract.bat`, `Acuract.sh`) installs missing local dependencies, opens the
+  tunnel, starts the API and the window, and stops them on exit.
+
 ## 0.1.12
 
 - **Spark voice models.** Voice settings now discover Spark Whisper Base and

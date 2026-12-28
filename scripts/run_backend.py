@@ -9,12 +9,27 @@ from __future__ import annotations
 
 import argparse
 import os
-import shutil
+import signal
 import sys
-import subprocess
-import threading
 from pathlib import Path
-from collections.abc import Callable
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+
+from spark_tunnel import (  # noqa: E402
+    SPARK_TUNNEL_FORWARDS,
+    SparkTunnelSupervisor,
+    start_spark_tunnel,
+    stop_spark_tunnel,
+    stop_spark_tunnel_process,
+)
+
+__all__ = [
+    "SPARK_TUNNEL_FORWARDS",
+    "SparkTunnelSupervisor",
+    "start_spark_tunnel",
+    "stop_spark_tunnel",
+    "stop_spark_tunnel_process",
+]
 
 DESKTOP_ROOT = Path(__file__).resolve().parents[1]
 REPO_ROOT = DESKTOP_ROOT.parent
@@ -27,15 +42,9 @@ ALLOWED_ENV_KEYS = frozenset(
         "ASKORACT_QWEN_8B_API_URL",
         "ASKORACT_QWEN_32B_API_URL",
         "ASKORACT_SPARK_SSH_TARGET",
+        "ASKORACT_ALLOW_EXTERNAL_MODEL",
     }
 )
-SPARK_TUNNEL_FORWARDS = (
-    ("18800", "18914"),
-    ("18801", "18915"),
-    ("18802", "18916"),
-)
-
-
 def _parse_env_assignments(text: str) -> dict[str, str]:
     assignments: dict[str, str] = {}
     for line in text.splitlines():
@@ -98,160 +107,37 @@ def load_development_environment(
     return found
 
 
+EXTERNAL_OPT_IN_VALUES = frozenset({"1", "true", "yes", "on"})
+
+
 def qwen_config_status() -> dict[str, bool]:
-    """Return configured/missing booleans for Qwen demo feedback (no secrets)."""
-    url_configured = bool(os.environ.get("QWEN_API_URL", "").strip())
-    key_configured = bool(os.environ.get("QWEN_API_KEY", "").strip())
-    model_configured = bool(os.environ.get("QWEN_MODEL", "").strip())
-    spark_8b_configured = bool(
-        os.environ.get("ASKORACT_QWEN_8B_API_URL", "").strip()
-    )
-    spark_32b_configured = bool(
-        os.environ.get("ASKORACT_QWEN_32B_API_URL", "").strip()
+    """Return configured/missing booleans for model feedback (no secrets)."""
+
+    def has(name: str) -> bool:
+        return bool(os.environ.get(name, "").strip())
+
+    spark_8b = has("ASKORACT_QWEN_8B_API_URL")
+    spark_32b = has("ASKORACT_QWEN_32B_API_URL")
+    external_enabled = (
+        os.environ.get("ASKORACT_ALLOW_EXTERNAL_MODEL", "").strip().lower()
+        in EXTERNAL_OPT_IN_VALUES
+        and has("QWEN_API_URL")
+        and has("QWEN_API_KEY")
     )
     return {
-        "QWEN_API_URL_configured": url_configured,
-        "QWEN_API_KEY_configured": key_configured,
-        "QWEN_MODEL_configured": model_configured,
-        "ASKORACT_QWEN_8B_API_URL_configured": spark_8b_configured,
-        "ASKORACT_QWEN_32B_API_URL_configured": spark_32b_configured,
-        "qwen_feedback_configured": (
-            spark_8b_configured
-            or spark_32b_configured
-            or (url_configured and key_configured)
-        ),
-        "DATABASE_URL_configured": bool(os.environ.get("DATABASE_URL", "").strip()),
+        "QWEN_API_URL_configured": has("QWEN_API_URL"),
+        "QWEN_API_KEY_configured": has("QWEN_API_KEY"),
+        "QWEN_MODEL_configured": has("QWEN_MODEL"),
+        "ASKORACT_QWEN_8B_API_URL_configured": spark_8b,
+        "ASKORACT_QWEN_32B_API_URL_configured": spark_32b,
+        "external_model_enabled": external_enabled,
+        "qwen_feedback_configured": spark_8b or spark_32b or external_enabled,
+        "DATABASE_URL_configured": has("DATABASE_URL"),
     }
 
 
-class SparkTunnelSupervisor:
-    def __init__(
-        self,
-        command: list[str],
-        *,
-        popen: Callable[..., subprocess.Popen[bytes]] = subprocess.Popen,
-        retry_initial_seconds: float = 1,
-        retry_max_seconds: float = 30,
-    ) -> None:
-        self._command = command
-        self._popen = popen
-        self._retry_initial_seconds = retry_initial_seconds
-        self._retry_max_seconds = retry_max_seconds
-        self._stop_event = threading.Event()
-        self._process_lock = threading.Lock()
-        self._process: subprocess.Popen[bytes] | None = None
-        self._thread: threading.Thread | None = None
-
-    def start(self) -> SparkTunnelSupervisor:
-        self._thread = threading.Thread(
-            target=self._run,
-            name="askoract-spark-tunnel",
-            daemon=True,
-        )
-        self._thread.start()
-        return self
-
-    def _run(self) -> None:
-        retry_delay = self._retry_initial_seconds
-        while not self._stop_event.is_set():
-            try:
-                process = self._popen(
-                    self._command,
-                    stdin=subprocess.DEVNULL,
-                    stdout=subprocess.DEVNULL,
-                    stderr=subprocess.DEVNULL,
-                    start_new_session=True,
-                )
-            except OSError as error:
-                print(
-                    f"Spark model tunnel unavailable: {error.__class__.__name__}; retrying.",
-                    file=sys.stderr,
-                )
-                process = None
-
-            if process is not None:
-                if self._stop_event.wait(0.2):
-                    stop_spark_tunnel_process(process)
-                    return
-                if process.poll() is None:
-                    with self._process_lock:
-                        self._process = process
-                    print("Spark model tunnel started on loopback ports 18800–18802.")
-                    while not self._stop_event.wait(0.5) and process.poll() is None:
-                        pass
-                    with self._process_lock:
-                        if self._process is process:
-                            self._process = None
-                    if self._stop_event.is_set():
-                        stop_spark_tunnel_process(process)
-                        return
-                    print("Spark model tunnel disconnected; retrying.", file=sys.stderr)
-                else:
-                    print(
-                        "Spark model tunnel could not be established; retrying.",
-                        file=sys.stderr,
-                    )
-
-            if self._stop_event.wait(retry_delay):
-                return
-            retry_delay = min(retry_delay * 2, self._retry_max_seconds)
-
-    def stop(self) -> None:
-        self._stop_event.set()
-        with self._process_lock:
-            process = self._process
-        stop_spark_tunnel_process(process)
-        if self._thread is not None:
-            self._thread.join(timeout=5)
-
-
-def start_spark_tunnel() -> SparkTunnelSupervisor | None:
-    target = os.environ.get("ASKORACT_SPARK_SSH_TARGET", "").strip()
-    if not target:
-        return None
-    ssh = shutil.which("ssh")
-    if not ssh:
-        print("Spark model tunnel unavailable: ssh executable not found.", file=sys.stderr)
-        return None
-
-    command = [
-        ssh,
-        "-N",
-        "-o",
-        "BatchMode=yes",
-        "-o",
-        "ConnectTimeout=5",
-        "-o",
-        "ExitOnForwardFailure=yes",
-        "-o",
-        "ServerAliveInterval=15",
-        "-o",
-        "ServerAliveCountMax=3",
-    ]
-    for local_port, remote_port in SPARK_TUNNEL_FORWARDS:
-        command.extend(
-            ["-L", f"127.0.0.1:{local_port}:127.0.0.1:{remote_port}"]
-        )
-    command.append(target)
-    return SparkTunnelSupervisor(command).start()
-
-
-def stop_spark_tunnel_process(process: subprocess.Popen[bytes] | None) -> None:
-    if process is None or process.poll() is not None:
-        return
-    process.terminate()
-    try:
-        process.wait(timeout=5)
-    except subprocess.TimeoutExpired:
-        process.kill()
-        process.wait(timeout=5)
-
-
-def stop_spark_tunnel(
-    supervisor: SparkTunnelSupervisor | None,
-) -> None:
-    if supervisor is not None:
-        supervisor.stop()
+def _raise_keyboard_interrupt(_signum: int, _frame: object) -> None:
+    raise KeyboardInterrupt
 
 
 def main() -> int:
@@ -279,6 +165,9 @@ def main() -> int:
             "QWEN_API_URL_configured",
             "QWEN_API_KEY_configured",
             "QWEN_MODEL_configured",
+            "ASKORACT_QWEN_8B_API_URL_configured",
+            "ASKORACT_QWEN_32B_API_URL_configured",
+            "external_model_enabled",
             "DATABASE_URL_configured",
             "qwen_feedback_configured",
         ):
@@ -295,9 +184,13 @@ def main() -> int:
     from agent.api.agent_api import serve_agent_api
 
     runs_root = Path(os.environ.get("ASKORACT_RUNS_ROOT", REPO_ROOT / "runs"))
+    # SIGTERM must reach the finally block so the tunnel is closed on exit.
+    signal.signal(signal.SIGTERM, _raise_keyboard_interrupt)
     tunnel = start_spark_tunnel()
     try:
         serve_agent_api(runs_root, host="127.0.0.1", port=args.port)
+    except KeyboardInterrupt:
+        pass
     finally:
         stop_spark_tunnel(tunnel)
     return 0

@@ -91,8 +91,9 @@ export const en = {
     speechFr: "FR",
     chatModel: "Response model",
     chatModelHint:
-      "Choose Spark for local inference, or the configured endpoint as an explicit fallback. The configured endpoint may be remote.",
-    configuredChatModel: "Configured endpoint · may be remote",
+      "Replies come from our own Qwen models on the Spark, through the SSH tunnel. An external paid endpoint appears here only if it is switched on for the local API.",
+    configuredChatModel: "External endpoint · paid, remote",
+    sparkModelOffline: "{model} · Spark (not reachable)",
     speechInputModel: "Speech recognition",
     speechInputModelHint:
       "Whisper Tiny stays on this device. Spark Whisper Base sends captured audio to Spark through the private SSH tunnel only when selected.",
@@ -299,7 +300,20 @@ export const en = {
       too_bright: "Too bright — consider recapture",
     },
   },
+  spark: {
+    unreachableTitle: "{model} on the Spark is not reachable",
+    unreachableBody:
+      "No reply can be generated right now. Check the network and the SSH tunnel to the Spark, and that the model service is running there. This app does not start or stop Spark models.",
+    alternativeBody:
+      "{model} is answering on the Spark. Switch to it, or start the selected model on the Spark.",
+    useModel: "Use {model}",
+    checkAgain: "Check again",
+    checking: "Checking…",
+  },
   feedback: {
+    errorTitle: "No reply was generated",
+    retryReply: "Try again",
+    dismissError: "Dismiss",
     eyebrow: "Response",
     title: "AskOrAct feedback",
     generating: "Generating a recommend-only response…",

@@ -26,7 +26,9 @@ export async function checkDemoApi(): Promise<boolean> {
       "clinical_readiness" in payload &&
       payload.clinical_readiness === false &&
       "feedback_model_selection_supported" in payload &&
-      payload.feedback_model_selection_supported === true
+      payload.feedback_model_selection_supported === true &&
+      "feedback_model_status_supported" in payload &&
+      payload.feedback_model_status_supported === true
     );
   } catch {
     return false;

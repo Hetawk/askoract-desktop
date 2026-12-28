@@ -61,9 +61,23 @@ function runPython(command, args) {
       env,
       shell: false,
     });
+    // Pass stop signals on, so the API and its SSH tunnel never outlive us.
+    const forwardSignal = (signal) => {
+      if (child.exitCode === null) child.kill(signal);
+    };
+    const onTerm = () => forwardSignal("SIGTERM");
+    const onInt = () => forwardSignal("SIGINT");
+    process.on("SIGTERM", onTerm);
+    process.on("SIGINT", onInt);
+    const release = () => {
+      process.off("SIGTERM", onTerm);
+      process.off("SIGINT", onInt);
+    };
     child.on("error", (error) => {
+      release();
       resolve({ kind: "error", error });
     });
+    child.on("exit", release);
     child.on("exit", (code, signal) => {
       resolve({ kind: "exit", code, signal });
     });

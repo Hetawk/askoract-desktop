@@ -1,2 +1,6 @@
 # Keep the Unix entry stub LF so the shebang stays valid in Git Bash / macOS / Linux.
 commands text eol=lf
+
+Acuract.command text eol=lf
+Acuract.sh text eol=lf
+Acuract.bat text eol=crlf

@@ -5,6 +5,8 @@ import { useI18n } from "vue-i18n";
 import type { DownloadEvent, Update } from "@tauri-apps/plugin-updater";
 import AdvancedSettingsSheet from "./components/AdvancedSettingsSheet.vue";
 import BusyStatusStrip from "./components/BusyStatusStrip.vue";
+import FeedbackErrorNotice from "./components/FeedbackErrorNotice.vue";
+import SparkStatusNotice from "./components/SparkStatusNotice.vue";
 import CameraPanel, { type CameraDiagnosticsEvent } from "./components/CameraPanel.vue";
 import HowToUseGuide from "./components/HowToUseGuide.vue";
 import TopBar from "./components/TopBar.vue";
@@ -58,6 +60,11 @@ import {
   speechLanguageToBcp47,
   type SpeechLanguage,
 } from "./services/speechLanguage";
+import {
+  fetchModelStatus,
+  resolveChatModel,
+  type ModelStatus,
+} from "./services/modelStatus";
 import {
   buildQueuedTurn,
   dequeueNextTurn,
@@ -174,6 +181,8 @@ const autoSpeakEnabled = ref(readStoredAutoSpeak());
 const bargeInEnabled = ref(readStoredBargeIn());
 const speechLanguage = ref<SpeechLanguage>(readStoredSpeechLanguage());
 const chatModel = ref<ChatModel>(readStoredChatModel());
+const modelStatus = ref<ModelStatus | null>(null);
+const modelStatusChecking = ref(false);
 const speechInputModel = ref<SpeechInputModel>(readStoredSpeechInputModel());
 const speechOutputEngine = ref<SpeechOutputEngine>(readStoredSpeechOutputEngine());
 const speechOutputVoice = ref(readStoredSpeechOutputVoice());
@@ -921,6 +930,23 @@ async function refreshApiStatus() {
   const connected = await checkDemoApi();
   if (requestId === apiCheckRequestId) {
     apiStatus.value = connected ? "connected" : "disconnected";
+    void refreshChatModelStatus();
+  }
+}
+
+let chatModelStatusRequestId = 0;
+async function refreshChatModelStatus() {
+  const requestId = ++chatModelStatusRequestId;
+  modelStatusChecking.value = true;
+  const status = await fetchModelStatus();
+  if (requestId !== chatModelStatusRequestId) {
+    return;
+  }
+  modelStatus.value = status;
+  modelStatusChecking.value = false;
+  const resolved = resolveChatModel(chatModel.value, status);
+  if (resolved !== chatModel.value) {
+    setChatModel(resolved);
   }
 }
 
@@ -1215,6 +1241,7 @@ onMounted(async () => {
   void refreshSparkVoiceModels();
   sparkVoiceCheckTimer = window.setInterval(() => {
     void refreshSparkVoiceModels();
+    void refreshChatModelStatus();
   }, 30_000);
   try {
     const storedTurns = await loadConversationTurns();
@@ -1885,6 +1912,23 @@ function stopSpeaking(opts: { resumeWake?: boolean } = {}) {
         :queue-notice="queueNotice"
       />
 
+      <SparkStatusNotice
+        v-if="apiStatus === 'connected'"
+        :chat-model="chatModel"
+        :status="modelStatus"
+        :checking="modelStatusChecking"
+        @check-again="refreshChatModelStatus"
+        @use-model="setChatModel"
+      />
+
+      <FeedbackErrorNotice
+        v-if="feedbackError"
+        :message="feedbackError"
+        :can-retry="!feedbackLoading && Boolean(draftText.trim())"
+        @retry="requestFeedback()"
+        @dismiss="feedbackError = ''"
+      />
+
       <!--
         Wide (≥1024): conversation | voice controls side-by-side.
         Narrow: single column — transcript first, then Talk / guide.
@@ -1979,6 +2023,7 @@ function stopSpeaking(opts: { resumeWake?: boolean } = {}) {
             :barge-in-enabled="bargeInEnabled"
             :speech-language="speechLanguage"
             :chat-model="chatModel"
+            :model-status="modelStatus"
             :speech-input-model="speechInputModel"
             :speech-output-engine="speechOutputEngine"
             :speech-output-voice="speechOutputVoice"

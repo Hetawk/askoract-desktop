@@ -1,0 +1,130 @@
+// @vitest-environment node
+
+import path from "node:path";
+import { describe, expect, it, vi } from "vitest";
+import { ensureNodeModules, ensurePythonApi, nodeModulesMissing } from "./bootstrap.mjs";
+import { formatSparkReport, reachableModels, waitForSpark } from "./spark.mjs";
+
+const rootDir = path.join("/tmp", "desktop");
+const status = (reach8b, reach32b = false, external = false) => ({
+  external_model_enabled: external,
+  models: [
+    { id: "qwen3-8b", configured: true, reachable: reach8b },
+    { id: "qwen3-32b", configured: true, reachable: reach32b },
+  ],
+});
+
+describe("launcher bootstrap", () => {
+  it("detects missing local Tauri/Vite commands per platform", () => {
+    expect(nodeModulesMissing({ rootDir, existsSync: () => false })).toBe(true);
+    expect(nodeModulesMissing({ rootDir, existsSync: () => true })).toBe(false);
+    const seen = [];
+    nodeModulesMissing({
+      rootDir,
+      platform: "win32",
+      existsSync: (file) => (seen.push(file), true),
+    });
+    expect(seen.every((file) => file.endsWith(".cmd"))).toBe(true);
+  });
+
+  it("runs npm ci only when dependencies are missing, and says so", async () => {
+    const exec = vi.fn().mockResolvedValue(0);
+    const log = vi.fn();
+    expect(
+      await ensureNodeModules({ rootDir, existsSync: () => true, exec, log }),
+    ).toEqual({ ok: true, installed: false });
+    expect(exec).not.toHaveBeenCalled();
+
+    expect(
+      await ensureNodeModules({ rootDir, existsSync: () => false, exec, log }),
+    ).toEqual({ ok: true, installed: true });
+    expect(exec).toHaveBeenCalledWith("npm", ["ci"], expect.objectContaining({ cwd: rootDir }));
+    expect(log.mock.calls[0][0]).toContain("npm ci");
+  });
+
+  it("stops when npm ci fails", async () => {
+    const result = await ensureNodeModules({
+      rootDir,
+      existsSync: () => false,
+      exec: async () => 1,
+      log: () => {},
+    });
+    expect(result.ok).toBe(false);
+  });
+
+  it("creates the API venv only when Python is present but the API is not", async () => {
+    const exec = vi.fn().mockResolvedValue(0);
+    const pass = { checks: [{ id: "python", status: "PASS" }] };
+    expect(await ensurePythonApi(pass, { rootDir, exec, log: () => {} })).toEqual({
+      ok: true,
+      installed: false,
+    });
+    expect(exec).not.toHaveBeenCalled();
+
+    const missing = { checks: [{ id: "python", status: "MISSING", fix: "install python" }] };
+    const plan = () => [
+      {
+        id: "python-venv",
+        display: "python3 -m venv ../.venv && pip install",
+        command: "python3",
+        args: ["-m", "venv", "x"],
+        postStep: { command: "x/bin/python", args: ["-m", "pip", "install"] },
+      },
+    ];
+    const log = vi.fn();
+    expect(await ensurePythonApi(missing, { rootDir, exec, log, plan })).toEqual({
+      ok: true,
+      installed: true,
+    });
+    expect(exec.mock.calls.map((call) => call[0])).toEqual(["python3", "x/bin/python"]);
+    expect(log.mock.calls.flat().join(" ")).toContain("venv");
+
+    const noPython = await ensurePythonApi(missing, {
+      rootDir,
+      exec,
+      log: () => {},
+      plan: () => [],
+    });
+    expect(noPython.ok).toBe(false);
+  });
+});
+
+describe("launcher Spark report", () => {
+  it("lists only models that are configured and reachable", () => {
+    expect(reachableModels(status(true))).toEqual(["qwen3-8b"]);
+    expect(reachableModels(null)).toEqual([]);
+    expect(reachableModels({ models: [{ id: "x", configured: false, reachable: true }] })).toEqual([]);
+  });
+
+  it("always says it does not start or stop Spark services", () => {
+    for (const payload of [status(true), status(false), null]) {
+      expect(formatSparkReport(payload)[0]).toContain("does not start or stop");
+    }
+  });
+
+  it("reports a clear error with next steps when the Spark is down", () => {
+    const text = formatSparkReport(status(false)).join("\n");
+    expect(text).toContain("NOT REACHABLE");
+    expect(text).toContain("manage-qwen.sh start qwen3-8b");
+    expect(formatSparkReport(status(true)).join("\n")).toContain("Qwen3-8B is answering");
+  });
+
+  it("warns when the external paid endpoint is enabled", () => {
+    expect(formatSparkReport(status(true, false, true)).join("\n")).toContain("ENABLED");
+    expect(formatSparkReport(status(true)).join("\n")).not.toContain("ENABLED");
+  });
+
+  it("retries until a model answers, without waiting after the last try", async () => {
+    const fetchStatus = vi
+      .fn()
+      .mockResolvedValueOnce(null)
+      .mockResolvedValueOnce(status(true));
+    const sleep = vi.fn().mockResolvedValue(undefined);
+    expect(reachableModels(await waitForSpark({ fetchStatus, sleep }))).toEqual(["qwen3-8b"]);
+    expect(sleep).toHaveBeenCalledTimes(1);
+
+    const down = vi.fn().mockResolvedValue(status(false));
+    await waitForSpark({ fetchStatus: down, attempts: 3, sleep });
+    expect(down).toHaveBeenCalledTimes(3);
+  });
+});

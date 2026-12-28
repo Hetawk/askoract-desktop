@@ -5,6 +5,7 @@ const compatibleHealth = {
   ok: true,
   clinical_readiness: false,
   feedback_model_selection_supported: true,
+  feedback_model_status_supported: true,
 };
 
 function jsonResponse(payload: unknown, status = 200): Response {

@@ -7,13 +7,15 @@ import type {
   SpeechOutputEngine,
   SparkVoice,
 } from "../services/modelPreferences";
+import type { ModelStatus } from "../services/modelStatus";
 import type { SpeechLanguage } from "../services/speechLanguage";
 
-defineProps<{
+const props = defineProps<{
   autoSpeakEnabled: boolean;
   bargeInEnabled: boolean;
   speechLanguage: SpeechLanguage;
   chatModel: ChatModel;
+  modelStatus?: ModelStatus | null;
   speechInputModel: SpeechInputModel;
   speechOutputEngine: SpeechOutputEngine;
   speechOutputVoice: string;
@@ -38,6 +40,11 @@ const emit = defineEmits<{
 
 const { t } = useI18n();
 const open = ref(false);
+
+function sparkModelLabel(model: "qwen3-8b" | "qwen3-32b", name: string): string {
+  const offline = props.modelStatus && !props.modelStatus.reachable[model];
+  return offline ? t("advanced.sparkModelOffline", { model: name }) : `${name} · Spark`;
+}
 </script>
 
 <template>
@@ -160,9 +167,15 @@ const open = ref(false);
             )
           "
         >
-          <option value="qwen3-8b">Qwen3-8B · Spark</option>
-          <option value="qwen3-32b">Qwen3-32B · Spark</option>
-          <option value="configured">{{ t("advanced.configuredChatModel") }}</option>
+          <option value="qwen3-8b">{{ sparkModelLabel("qwen3-8b", "Qwen3-8B") }}</option>
+          <option value="qwen3-32b">{{ sparkModelLabel("qwen3-32b", "Qwen3-32B") }}</option>
+          <option
+            v-if="modelStatus?.externalModelEnabled || chatModel === 'configured'"
+            value="configured"
+            data-testid="chat-model-external"
+          >
+            {{ t("advanced.configuredChatModel") }}
+          </option>
         </select>
       </label>
 

@@ -12,6 +12,44 @@ itself does not scroll; long conversation and tool content scroll inside their
 panels. Use synthetic, non-sensitive demo text only. This prototype is not
 clinical decision support and does not control a robot.
 
+## Start it with one command
+
+From this folder (`askoract/desktop`):
+
+```sh
+npm run acuract
+```
+
+Or double-click **`Acuract.command`** (macOS), **`Acuract.bat`** (Windows) or
+run **`./Acuract.sh`** (Linux). `./commands` does the same thing.
+
+What it does, in order:
+
+1. Checks the tools it needs (Node.js 22, Python 3.10+, Rust, CMake) and
+   prints the fix for anything missing.
+2. Installs missing local dependencies, and says so first: `npm ci` here, and
+   the AskOrAct API into `../.venv`. It never installs system software.
+3. Starts the local API on `127.0.0.1:8765`, which opens the SSH tunnel to the
+   Spark (`ssh askoract`, local ports 18800–18802).
+4. Reports whether a Spark model is answering.
+5. Opens the desktop window (the first build takes a few minutes).
+
+Close the window or press Ctrl+C and it stops what it started: the API and the
+tunnel. An API that was already running is reused and left alone.
+
+**Models.** Replies come from our own Qwen3-8B on the Spark. Speech uses
+Whisper on this computer by default; Whisper Base and Kokoro on the Spark can
+be picked in **Advanced settings** when the Spark voice service is running.
+The launcher **does not start or stop model services on the Spark**. They are
+on demand: start one with `../ops/spark-models/manage-qwen.sh start qwen3-8b`
+(one model at a time). If no model answers, the app shows a clear
+"not reachable" notice with a **Check again** button, and sends nothing
+anywhere else.
+
+**No paid API by default.** An external endpoint (`QWEN_API_URL`,
+`QWEN_API_KEY`) is used only if you also set `ASKORACT_ALLOW_EXTERNAL_MODEL=1`
+in `.env` and then pick "External endpoint" in Advanced settings.
+
 ## Desktop screenshot
 
 Playwright preview at a 1440 × 900 viewport. The camera preview uses a virtual
@@ -43,11 +81,59 @@ bilingual path. Message catalogs live under `src/i18n/locales/`.
 
 ## Development
 
-Install the JavaScript dependencies from this directory:
+From the repository root, enter this directory and install the locked
+JavaScript dependencies:
 
 ```sh
-npm install
+cd askoract/desktop
+npm ci
 ```
+
+Run `npm ci` after a fresh checkout, or if startup reports a missing local
+command such as `tauri: command not found`. The Tauri CLI is a project-local
+dev dependency (`@tauri-apps/cli`), not a globally installed command. In the
+Dec 2026 macOS setup, Node.js/npm were already installed; the failure happened
+because `desktop/node_modules` (including the local Tauri CLI) was absent.
+Running `npm ci` from the repository root is not equivalent: the lockfile is
+in `askoract/desktop`, so install from this directory. You do not need to
+install Tauri globally or repeat `npm ci` before every launch.
+
+Then start the app from `askoract/desktop`:
+
+```sh
+./commands
+```
+
+### Startup prerequisites and troubleshooting
+
+Before native development, check the machine-specific prerequisites and
+suggested fixes with:
+
+```sh
+./commands doctor
+```
+
+The native Tauri build requires Node.js/npm, Rust/Cargo, the platform's C/C++
+build tools, CMake, libclang, and the platform WebView (WebKit on macOS).
+Prefer Node.js 22 LTS. The doctor reports which required tool is missing and
+prints its fix; `./commands --setup` offers guided setup. On macOS, the native
+requirements include Xcode Command Line Tools, CMake, and libclang. The
+`ggml-tiny` Whisper model is needed for local voice transcription, but is not
+required just to compile and open the native window.
+
+If `./commands` reports missing Python/FastAPI/API dependencies, that affects
+the local feedback API, not the Tauri CLI. Create the AskOrAct virtual
+environment and install the API extras from this directory:
+
+```sh
+python3 -m venv ../.venv
+../.venv/bin/python -m pip install -e '..[api,database]'
+```
+
+The launcher can reuse a healthy API already listening on `127.0.0.1:8765`;
+otherwise it starts the API using the configured Python environment. Do not
+start a duplicate API or Vite server if the launcher reports that it is
+reusing one.
 
 ### Launch and build (any OS)
 
@@ -76,7 +162,7 @@ subcommands.
 | Typecheck + Vitest + build + e2e | `npm run check:all` |
 | Help | `./commands --help` |
 
-Also: `npm run start` → `node run/commands.mjs`. Optional npm aliases:
+Also: `npm run acuract` / `npm run start` → `node run/commands.mjs`. Optional npm aliases:
 `start:vite`, `start:tauri`, `backend`, `build:installer`.
 
 On Windows PowerShell, `./commands` resolves to `commands.ps1` (not the
@@ -258,9 +344,15 @@ On macOS, the verified model is kept at
 `%APPDATA%\com.askoract.desktop\ggml-tiny.bin`. The model is not stored in the
 Git repository.
 
-The Qwen URL/key and `DATABASE_URL` belong to the Python backend, never the
-packaged Vue/Tauri client. Variable **names** (see `.env.example`):
+Replies use the Spark models through the SSH tunnel and need no key. The
+optional external endpoint and `DATABASE_URL` belong to the Python backend,
+never the packaged Vue/Tauri client. Variable **names** (see `.env.example`):
 
+- `ASKORACT_SPARK_SSH_TARGET` — SSH alias for the Spark (default `askoract`)
+- `ASKORACT_QWEN_8B_API_URL`, `ASKORACT_QWEN_32B_API_URL` — loopback tunnel
+  endpoints (defaults `http://127.0.0.1:18800/v1` and `:18801/v1`)
+- `ASKORACT_ALLOW_EXTERNAL_MODEL` — set to `1` to allow the external endpoint
+  below; off by default
 - `QWEN_API_URL` — HTTPS OpenAI-compatible base (HTTP allowed only for localhost)
 - `QWEN_API_KEY` — server-side bearer token (never put in `VITE_*`)
 - `QWEN_MODEL` — optional; defaults to `qwen3.8-max`
@@ -268,7 +360,8 @@ packaged Vue/Tauri client. Variable **names** (see `.env.example`):
 
 For local development (API + desktop + camera):
 
-1. Copy `.env.example` to `.env` and paste real `QWEN_*` values yourself.
+1. Optional: copy `.env.example` to `.env`. The Spark models need no values
+   there. Only fill `QWEN_*` if you mean to use the external endpoint.
    Keep `.env` private; never paste secret values into source files, chat, or logs.
    `./commands backend` / `run/backend.mjs` loads allowlisted names from
    `desktop/.env` first, then the parent `askoract/.env` for any still-unset
@@ -282,8 +375,10 @@ For local development (API + desktop + camera):
 3. Optionally verify config without printing secrets (from `desktop/`):
    - `./commands backend --check-config`
    - Or: `npm run backend -- --check-config`
-   Booleans only; exit `0` when `QWEN_API_URL` and `QWEN_API_KEY` are set.
-   `GET /health` also reports `qwen_feedback_configured` as a boolean.
+   Booleans only; exit `0` when a Spark endpoint is set or the external
+   endpoint is switched on. `GET /health` reports `qwen_feedback_configured`
+   and `external_model_enabled`; `GET /v1/feedback/models` reports which
+   Spark models answer right now.
 4. From `desktop/`, run `./commands` / `npm run start`.
    It starts the local API if one is not already responding. To run only the
    API, use `./commands backend` or `npm run backend`.
