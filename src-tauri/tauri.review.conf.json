@@ -1,0 +1,21 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "identifier": "com.askoract.desktop.review",
+  "build": {
+    "beforeDevCommand": "npm run review",
+    "devUrl": "http://127.0.0.1:1425",
+    "beforeBuildCommand": "npm run typecheck && npm run build:review",
+    "frontendDist": "../dist-review"
+  },
+  "app": {
+    "windows": [
+      {
+        "label": "review",
+        "title": "AskOrAct · Synthetic review",
+        "width": 1280,
+        "height": 800
+      }
+    ]
+  },
+  "bundle": { "active": false }
+}

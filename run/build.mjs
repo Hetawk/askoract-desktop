@@ -88,9 +88,11 @@ async function main() {
   );
   if (cleanCode !== 0) process.exit(cleanCode);
 
-  const dist = path.join(root, "dist");
-  if (fs.existsSync(dist)) {
-    fs.rmSync(dist, { recursive: true, force: true });
+  for (const name of ["dist", "dist-review"]) {
+    const dist = path.join(root, name);
+    if (fs.existsSync(dist)) {
+      fs.rmSync(dist, { recursive: true, force: true });
+    }
   }
   console.log("Generated Tauri and frontend build outputs cleaned.");
 }
