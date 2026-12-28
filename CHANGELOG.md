@@ -30,6 +30,11 @@ language.
   one is running. Otherwise the app says "No vision model is running".
 - **New frame.** A fixed top bar and a sidebar that collapses (Conversation,
   Sessions, Help, Patient kiosk). The app uses the full window width.
+- **Patient kiosk rebuilt.** One question per screen with a step count, large
+  card choices, the same Back / Continue bar on every step, a Speak button
+  beside the answer box, a review screen with Edit per answer, and a closing
+  screen that clears itself. No camera or face capture on the first screen.
+  English and Chinese throughout.
 - **Print and save fixed.** Print now opens the system print dialog (it did
   nothing in the desktop window before). Save as opens a save dialog where
   you choose the folder, name and format. Every press shows a result: saved

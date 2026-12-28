@@ -1,133 +1,96 @@
 // @vitest-environment jsdom
 
-import { flushPromises } from "@vue/test-utils";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
-const mocks = vi.hoisted(() => ({
-  suggest: vi.fn(),
-  roster: vi.fn(),
-}));
+const surface = vi.hoisted(() => ({ switchSurfaceMode: vi.fn() }));
+vi.mock("../services/surfaceMode", () => surface);
 
-vi.mock("../services/referrals", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("../services/referrals")>();
-  return {
-    ...actual,
-    requestTriageSuggestion: mocks.suggest,
-    fetchOnDutyRoster: mocks.roster,
-  };
-});
-
-import KioskFlow from "./KioskFlow.vue";
 import { mountWithI18n } from "../i18n/testUtils";
+import KioskFlow from "./KioskFlow.vue";
 
-describe("KioskFlow", () => {
-  beforeEach(() => {
-    vi.clearAllMocks();
-    mocks.suggest.mockResolvedValue({
-      ok: true,
-      triage_required: false,
-      urgent: false,
-      department: { id: "respiratory", name: "呼吸内科" },
-      doctors: [],
-      matched_terms: ["咳嗽"],
-      rule_id: "demo_keyword_v1",
-      reason: "demo_keyword_match",
-      message: "demo",
-      recommend_not_execute: true,
-      clinical_readiness: false,
-    });
-    mocks.roster.mockResolvedValue({
-      ok: true,
-      demo: true,
-      note: "Synthetic demo roster.",
-      departments: [
-        {
-          id: "respiratory",
-          name: "呼吸内科",
-          doctors: [
-            {
-              name: "演示医生 C",
-              title: "主治医师",
-              room: "305",
-              hours: "08:00-12:00",
-            },
-          ],
-        },
-      ],
-      recommend_not_execute: true,
-      clinical_readiness: false,
-    });
+const id = (name: string) => `[data-testid="${name}"]`;
+
+describe("patient kiosk guided flow", () => {
+  it("starts with a welcome and one question, no camera and no staff links", () => {
+    const wrapper = mountWithI18n(KioskFlow);
+    expect(wrapper.get(id("kiosk-question")).text()).toBe("How are you visiting today?");
+    expect(wrapper.get(id("kiosk-progress")).text()).toBe("Step 1 of 4");
+    expect(wrapper.find("video").exists()).toBe(false);
+    expect(wrapper.text()).not.toContain("Capture face");
+    expect(wrapper.text()).not.toContain("Sources");
+    expect(wrapper.get(id("kiosk-back")).attributes("disabled")).toBeDefined();
+    expect(wrapper.get(id("kiosk-continue")).attributes("disabled")).toBeDefined();
+    expect(wrapper.get(id("kiosk-notice")).text()).toContain("Nothing you enter here is sent");
+    expect(wrapper.find(`${id("kiosk-corner")} ${id("kiosk-exit")}`).exists()).toBe(true);
   });
 
-  it("starts with the in-hospital / external referral split", () => {
+  it("walks a first visit: one question per step, review, then the desk", async () => {
     const wrapper = mountWithI18n(KioskFlow);
-    expect(wrapper.text()).toContain("本院就诊");
-    expect(wrapper.text()).toContain("外院转诊");
-    expect(wrapper.find('[data-testid="kiosk-in-hospital"]').exists()).toBe(true);
-    expect(wrapper.find('[data-testid="kiosk-external"]').exists()).toBe(true);
+    await wrapper.get(id("kiosk-path-hospital")).trigger("click");
+    expect(wrapper.get(id("kiosk-question")).text()).toContain("first visit");
+    await wrapper.get(id("kiosk-visit-first")).trigger("click");
+    expect(wrapper.get(id("kiosk-progress")).text()).toBe("Step 3 of 4");
+    expect(wrapper.get(id("kiosk-continue")).attributes("disabled")).toBeDefined();
+    await wrapper.get(id("kiosk-problem")).setValue("Headache for two days");
+    await wrapper.get(id("kiosk-continue")).trigger("click");
+
+    const review = wrapper.get(id("kiosk-review")).text();
+    expect(review).toContain("I am a patient at this hospital");
+    expect(review).toContain("First visit");
+    expect(review).toContain("Headache for two days");
+    expect(wrapper.get(id("kiosk-continue")).text()).toBe("Confirm");
+    await wrapper.get(id("kiosk-continue")).trigger("click");
+
+    const done = wrapper.get(id("kiosk-done")).text();
+    expect(done).toContain("reception desk");
+    expect(done).toContain("did not send your answers");
+    expect(wrapper.find(id("kiosk-back")).exists()).toBe(false);
+    await wrapper.get(id("kiosk-start-over")).trigger("click");
+    expect(wrapper.get(id("kiosk-question")).text()).toBe("How are you visiting today?");
   });
 
-  it("runs the first-visit flow with placeholder clinical results", async () => {
+  it("walks a referral in plain words: document, scans, problem, review", async () => {
     const wrapper = mountWithI18n(KioskFlow);
-    await wrapper.get('[data-testid="kiosk-in-hospital"]').trigger("click");
-    await wrapper.get('[data-testid="kiosk-first-visit"]').trigger("click");
-    await wrapper.find("textarea").setValue("咳嗽三天，伴发热");
-    await wrapper.get('[data-testid="kiosk-first-submit"]').trigger("click");
-    await flushPromises();
-
-    expect(mocks.suggest).toHaveBeenCalledWith("咳嗽三天，伴发热");
-    const result = wrapper.get('[data-testid="kiosk-first-result"]').text();
-    expect(result).toContain("模型未接入，请医生判断");
-    expect(result).toContain("呼吸内科");
-    expect(result).toContain("演示医生 C");
-    expect(result).toContain("演示版");
+    await wrapper.get(id("kiosk-path-referral")).trigger("click");
+    expect(wrapper.get(id("kiosk-question")).text()).toBe("Do you have a letter or report with you?");
+    expect(wrapper.text()).not.toContain("pathology summary");
+    await wrapper.get(id("kiosk-doc-none")).trigger("click");
+    expect(wrapper.get(id("kiosk-question")).text()).toBe("Did you bring scans or X-rays?");
+    await wrapper.get(id("kiosk-imaging-unsure")).trigger("click");
+    await wrapper.get(id("kiosk-problem")).setValue("转诊复查");
+    await wrapper.get(id("kiosk-continue")).trigger("click");
+    const review = wrapper.get(id("kiosk-review")).text();
+    expect(review).toContain("I do not have one");
+    expect(review).toContain("Not sure");
+    expect(review).toContain("转诊复查");
   });
 
-  it("lets the patient pick a doctor from today's demo schedule", async () => {
+  it("lets the patient edit one answer from the review and go back a step", async () => {
     const wrapper = mountWithI18n(KioskFlow);
-    await wrapper.get('[data-testid="kiosk-in-hospital"]').trigger("click");
-    await wrapper.get('[data-testid="kiosk-first-visit"]').trigger("click");
-    await wrapper.find("textarea").setValue("咳嗽三天，伴发热");
-    await wrapper.get('[data-testid="kiosk-first-submit"]').trigger("click");
-    await flushPromises();
-
-    const doctorRadio = wrapper
-      .findAll('input[name="first-doctor"]')[0];
-    await doctorRadio?.setValue();
-    expect(wrapper.text()).toContain("已选择：呼吸内科 · 演示医生 C");
+    await wrapper.get(id("kiosk-path-hospital")).trigger("click");
+    await wrapper.get(id("kiosk-visit-first")).trigger("click");
+    await wrapper.get(id("kiosk-problem")).setValue("Cough");
+    await wrapper.get(id("kiosk-continue")).trigger("click");
+    await wrapper.get(id("kiosk-edit-problem")).trigger("click");
+    expect(wrapper.get(id("kiosk-question")).text()).toBe("What brings you in today?");
+    expect((wrapper.get(id("kiosk-problem")).element as HTMLTextAreaElement).value).toBe("Cough");
+    await wrapper.get(id("kiosk-back")).trigger("click");
+    expect(wrapper.get(id("kiosk-question")).text()).toContain("first visit");
   });
 
-  it("shows no staff links to the patient, only a guarded staff exit", async () => {
-    const wrapper = mountWithI18n(KioskFlow);
-    expect(wrapper.find('[data-testid="kiosk-evidence"]').exists()).toBe(false);
-    expect(wrapper.text()).not.toContain("返回工作台");
-    expect(wrapper.text()).not.toContain("来源出处");
-    const corner = wrapper.get('[data-testid="kiosk-corner"]');
-    expect(corner.find('[data-testid="kiosk-exit"]').exists()).toBe(true);
-    expect(corner.find('[data-testid="language-switcher"]').exists()).toBe(true);
-    await corner.get('[data-testid="corner-help"]').trigger("click");
-    expect(wrapper.get('[data-testid="kiosk-help"]').text()).toContain("不会向医生发送");
+  it("is fully in Chinese when Chinese is chosen", async () => {
+    const wrapper = mountWithI18n(KioskFlow, { locale: "zh-CN" });
+    expect(wrapper.get(id("kiosk-question")).text()).toBe("您今天是怎样来就诊的？");
+    await wrapper.get(id("kiosk-path-referral")).trigger("click");
+    expect(wrapper.get(id("kiosk-question")).text()).toBe("您带了病历或报告吗？");
+    expect(wrapper.get(id("kiosk-continue")).text()).toBe("继续");
+    expect(wrapper.get(id("kiosk-back")).text()).toBe("返回");
+    expect(wrapper.text()).not.toMatch(/Continue|Back|Take a photo/);
   });
 
-  it("routes a no-imaging external referral to the doctor", async () => {
+  it("shows help in the corner and keeps the staff exit", async () => {
     const wrapper = mountWithI18n(KioskFlow);
-    await wrapper.get('[data-testid="kiosk-external"]').trigger("click");
-    await wrapper.find("textarea").setValue("外院病理报告提示……");
-    await wrapper.findAll('input[type="radio"]')[1]?.setValue();
-    await wrapper.get('[data-testid="kiosk-external-submit"]').trigger("click");
-    await flushPromises();
-
-    const result = wrapper.get('[data-testid="kiosk-external-result"]').text();
-    expect(result).toContain("辅助诊疗意见");
-    expect(result).toContain("是否影像检查由医生决定");
-  });
-
-  it("requires previous record and new imaging for follow-up", async () => {
-    const wrapper = mountWithI18n(KioskFlow);
-    await wrapper.get('[data-testid="kiosk-in-hospital"]').trigger("click");
-    await wrapper.get('[data-testid="kiosk-follow-up"]').trigger("click");
-    await wrapper.get('[data-testid="kiosk-followup-submit"]').trigger("click");
-
-    expect(wrapper.text()).toContain("请填写上次病历摘要");
+    await wrapper.get(id("corner-help")).trigger("click");
+    expect(wrapper.get(id("kiosk-help")).text()).toContain("one question at a time");
   });
 });
