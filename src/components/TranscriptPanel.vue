@@ -179,6 +179,7 @@ const statusTone = computed(() => {
         v-if="
           history.length === 0 &&
           entries.length === 0 &&
+          !$slots.attachment &&
           !draftText &&
           !partialText &&
           !feedback &&
@@ -242,6 +243,7 @@ const statusTone = computed(() => {
           </article>
         </template>
       </div>
+      <slot name="attachment" />
       <article
         v-for="entry in entries"
         :key="entry.id"

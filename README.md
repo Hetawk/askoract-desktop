@@ -54,6 +54,16 @@ on demand: start one with `../ops/spark-models/manage-qwen.sh start qwen3-8b`
 "not reachable" notice with a **Check again** button, and sends nothing
 anywhere else.
 
+**Using the camera.** With the camera live, press **Capture picture** under
+the camera circle. The picture appears in the transcript: **Use picture**
+attaches it to the conversation, **Retake** discards it. It stays in memory on
+this computer and is not saved. **Ask about this picture** sends that one
+picture to our own vision model on the Spark for a plain description (never a
+diagnosis). Until a vision model is running the app says "No vision model is
+running" and sends nothing. To connect one later, set
+`ASKORACT_SPARK_VISION_PORT` (the port the Spark vision service listens on)
+and, if needed, `ASKORACT_VISION_MODEL` in `.env`.
+
 **No paid API by default.** An external endpoint (`QWEN_API_URL`,
 `QWEN_API_KEY`) is used only if you also set `ASKORACT_ALLOW_EXTERNAL_MODEL=1`
 in `.env` and then pick "External endpoint" in Advanced settings.

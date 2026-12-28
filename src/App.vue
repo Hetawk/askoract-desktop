@@ -5,6 +5,8 @@ import { useI18n } from "vue-i18n";
 import type { DownloadEvent, Update } from "@tauri-apps/plugin-updater";
 import AdvancedSettingsSheet from "./components/AdvancedSettingsSheet.vue";
 import BusyStatusStrip from "./components/BusyStatusStrip.vue";
+import CapturedPicturePanel from "./components/CapturedPicturePanel.vue";
+import { usePictureCapture } from "./composables/usePictureCapture";
 import FeedbackErrorNotice from "./components/FeedbackErrorNotice.vue";
 import SparkStatusNotice from "./components/SparkStatusNotice.vue";
 import CameraPanel, { type CameraDiagnosticsEvent } from "./components/CameraPanel.vue";
@@ -204,6 +206,7 @@ const autoSpeakEnabled = ref(readStoredAutoSpeak());
 const bargeInEnabled = ref(readStoredBargeIn());
 const speechLanguage = ref<SpeechLanguage>(readStoredSpeechLanguage());
 const chatModel = ref<ChatModel>(readStoredChatModel());
+const picture = usePictureCapture(() => (locale.value === "zh-CN" ? "zh-CN" : "en"));
 const modelStatus = ref<ModelStatus | null>(null);
 const modelStatusChecking = ref(false);
 const speechInputModel = ref<SpeechInputModel>(readStoredSpeechInputModel());
@@ -2027,6 +2030,22 @@ function stopSpeaking(opts: { resumeWake?: boolean } = {}) {
               variant="circle"
               :auto-start="true"
               @diagnostics="handleCameraDiagnostics"
+              @captured="picture.onCaptured"
+            />
+          </template>
+          <template v-if="picture.dataUrl.value" #attachment>
+            <CapturedPicturePanel
+              :data-url="picture.dataUrl.value"
+              :stage="picture.stage.value"
+              :vision-status="picture.visionStatus.value"
+              :asking="picture.asking.value"
+              :answer="picture.answer.value"
+              :answer-model="picture.answerModel.value"
+              :error="picture.error.value"
+              @use="picture.usePicture"
+              @retake="picture.removePicture"
+              @remove="picture.removePicture"
+              @ask="picture.ask"
             />
           </template>
         </TranscriptPanel>

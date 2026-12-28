@@ -231,6 +231,27 @@ export const en = {
     draftPlaceholder: "Your turn appears here. Edit if needed, then Retry response.",
     clearTurn: "Clear turn",
   },
+  picture: {
+    title: "Captured picture",
+    alt: "Picture captured from the camera, kept in memory on this device",
+    previewTitle: "Use this picture?",
+    attachedTitle: "Picture attached to this conversation",
+    localNote:
+      "The picture stays in memory on this device and is not saved. It is sent to our own vision model only when you press Ask about this picture.",
+    use: "Use picture",
+    retake: "Retake",
+    remove: "Remove picture",
+    questionLabel: "Question about the picture (optional)",
+    questionPlaceholder: "For example: what is on the desk?",
+    ask: "Ask about this picture",
+    asking: "Looking at the picture…",
+    noModel:
+      "No vision model is running. The picture stays attached here, and nothing was sent.",
+    failed: "The vision model could not describe the picture. Try again.",
+    answerLabel: "Description · {model}",
+    notDiagnosis:
+      "A description of what is visible only. Not a diagnosis; a clinician decides.",
+  },
   camera: {
     title: "Live camera",
     workstation: "Workstation camera",
@@ -250,7 +271,7 @@ export const en = {
     retry: "Retry camera",
     openSettings: "Camera settings",
     starting: "Starting…",
-    captureStill: "Capture still",
+    captureStill: "Capture picture",
     localStill: "Local still",
     clearStill: "Clear still",
     stillAria: "Latest local still frame",

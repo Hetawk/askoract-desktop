@@ -63,6 +63,7 @@ const emit = defineEmits<{
   qualityCue: [cue: CameraQualityCue | null];
   stateChange: [state: CameraSessionState];
   diagnostics: [info: CameraDiagnosticsEvent];
+  captured: [dataUrl: string];
 }>();
 
 const { t } = useI18n();
@@ -287,6 +288,14 @@ function takeSnapshot() {
   lastStill.value = still;
   captureFailed.value = false;
   errorCode.value = null;
+}
+
+/** The user pressed Capture: keep one frame and hand it to the conversation. */
+function captureForUser() {
+  takeSnapshot();
+  if (lastStill.value && !captureFailed.value) {
+    emit("captured", lastStill.value.dataUrl);
+  }
 }
 
 function startPeriodicSnapshots() {
@@ -550,11 +559,13 @@ defineExpose({
           {{ t("camera.openSettings") }}
         </button>
         <button
-          v-if="variant === 'panel'"
-          class="min-h-10 rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs font-bold text-slate-800 transition-colors hover:bg-slate-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-cyan-800 disabled:cursor-not-allowed disabled:opacity-50"
+          v-if="variant === 'panel' || state === 'live'"
+          class="rounded-md bg-cyan-900 font-bold text-white transition-colors hover:bg-cyan-950 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-cyan-800 disabled:cursor-not-allowed disabled:opacity-50"
+          :class="variant === 'circle' ? 'min-h-8 px-2.5 text-[0.65rem]' : 'min-h-10 px-3 py-2 text-xs'"
           type="button"
           :disabled="!captureEnabled"
-          @click="takeSnapshot"
+          data-testid="capture-picture"
+          @click="captureForUser"
         >
           {{ t("camera.captureStill") }}
         </button>

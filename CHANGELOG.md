@@ -24,6 +24,10 @@ language.
   language of the turn.
 - **Patient kiosk and review screens.** The teammates' kiosk (opt-in from the
   top bar) and synthetic recommendation review are merged.
+- **Capture a picture.** The live camera has a Capture picture button. The
+  picture shows in the transcript with Use picture / Retake, stays in memory
+  only, and can be sent to our own vision model for a plain description when
+  one is running. Otherwise the app says "No vision model is running".
 - **One command to run.** `npm run acuract` (or double-click `Acuract.command`,
   `Acuract.bat`, `Acuract.sh`) installs missing local dependencies, opens the
   tunnel, starts the API and the window, and stops them on exit.

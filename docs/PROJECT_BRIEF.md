@@ -124,6 +124,14 @@ UI otherwise. The app shows a notice when the selected Spark model does not
 answer, and shows reply errors with a Try again button. The launcher never
 starts or stops model services on the Spark.
 
+Gated vision path (approved by the owner on 28 Dec 2026): a picture the user
+captures stays in memory. Only when the user presses Ask about this picture is
+that one picture posted to the loopback API (`POST /v1/vision/describe`), which
+forwards it to our own vision model on the Spark (`ASKORACT_VISION_API_URL`,
+loopback only). The prompt allows a description of what is visible and forbids
+diagnosis, treatment advice and identifying people. With no model running the
+route answers 503 and the UI shows an empty state. Nothing is stored.
+
 The demo API supports feedback only for synthetic, non-sensitive text. It
 does not persist feedback requests or transcripts on the server. The desktop
 app keeps completed turn text locally (SQLite in Tauri; localStorage for

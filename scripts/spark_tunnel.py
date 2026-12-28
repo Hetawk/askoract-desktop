@@ -19,6 +19,7 @@ SPARK_TUNNEL_FORWARDS = (
     ("18801", "18915"),
     ("18802", "18916"),
 )
+VISION_LOCAL_PORT = "18803"
 
 
 class SparkTunnelSupervisor:
@@ -125,7 +126,11 @@ def start_spark_tunnel() -> SparkTunnelSupervisor | None:
         "-o",
         "ServerAliveCountMax=3",
     ]
-    for local_port, remote_port in SPARK_TUNNEL_FORWARDS:
+    forwards = list(SPARK_TUNNEL_FORWARDS)
+    vision_port = os.environ.get("ASKORACT_SPARK_VISION_PORT", "").strip()
+    if vision_port.isdigit():
+        forwards.append((VISION_LOCAL_PORT, vision_port))
+    for local_port, remote_port in forwards:
         command.extend(
             ["-L", f"127.0.0.1:{local_port}:127.0.0.1:{remote_port}"]
         )

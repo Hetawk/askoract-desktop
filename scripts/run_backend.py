@@ -43,6 +43,9 @@ ALLOWED_ENV_KEYS = frozenset(
         "ASKORACT_QWEN_32B_API_URL",
         "ASKORACT_SPARK_SSH_TARGET",
         "ASKORACT_ALLOW_EXTERNAL_MODEL",
+        "ASKORACT_VISION_API_URL",
+        "ASKORACT_VISION_MODEL",
+        "ASKORACT_SPARK_VISION_PORT",
     }
 )
 def _parse_env_assignments(text: str) -> dict[str, str]:
@@ -104,6 +107,12 @@ def load_development_environment(
         "ASKORACT_QWEN_32B_API_URL", "http://127.0.0.1:18801/v1"
     )
     os.environ.setdefault("ASKORACT_SPARK_SSH_TARGET", "askoract")
+    # Vision is off until the Spark vision service has a port: setting
+    # ASKORACT_SPARK_VISION_PORT adds a tunnel forward and points the API at it.
+    if os.environ.get("ASKORACT_SPARK_VISION_PORT", "").strip().isdigit():
+        os.environ.setdefault(
+            "ASKORACT_VISION_API_URL", "http://127.0.0.1:18803/v1"
+        )
     return found
 
 
