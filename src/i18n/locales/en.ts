@@ -13,6 +13,8 @@ export const en = {
     tabReview: "Review",
     tabWorkflow: "Workflow",
     contact: "Contact",
+    openKiosk: "Patient kiosk",
+    openKioskHint: "Open the patient self-service kiosk (demo). Use Staff workspace there to come back.",
     contactAria: "Contact the AskOrAct team",
   },
   contact: {

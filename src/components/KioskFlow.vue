@@ -8,7 +8,11 @@ import KioskClassificationTool from "../components/KioskClassificationTool.vue";
 import KioskVoiceInput from "../components/KioskVoiceInput.vue";
 import { useKioskLocale } from "../i18n/kiosk";
 import { useKioskDomTranslation } from "../i18n/kioskDom";
-import { requestIdentityVerification } from "../services/identity";
+import {
+  IDENTITY_UPLOAD_ENABLED,
+  requestIdentityVerification,
+} from "../services/identity";
+import { switchSurfaceMode } from "../services/surfaceMode";
 import {
   fetchOnDutyRoster,
   requestTriageSuggestion,
@@ -116,6 +120,10 @@ function back() {
 }
 
 async function onFaceCaptured(dataUrl: string) {
+  if (!IDENTITY_UPLOAD_ENABLED) {
+    identityMessage.value = "人脸识别未启用：照片未离开本机，也未保存。请人工核验。";
+    return;
+  }
   identityMessage.value = "正在识别人脸…";
   try {
     const result = await requestIdentityVerification(dataUrl);
@@ -327,7 +335,7 @@ function resetExternal() {
 
 <template>
   <div ref="kioskRoot" class="min-h-dvh bg-slate-100 px-3 py-4 text-slate-900 sm:px-6 sm:py-8">
-    <div class="mx-auto w-full max-w-5xl">
+    <div class="mx-auto w-full max-w-[110rem]">
       <header class="mb-4 flex items-center justify-between gap-3">
         <div class="min-w-0">
           <p class="mb-0.5 text-xs font-bold uppercase tracking-[0.18em] text-cyan-800">
@@ -346,6 +354,14 @@ function resetExternal() {
             @click="toggleLocale"
           >
             {{ locale === "en" ? "中文" : "EN" }}
+          </button>
+          <button
+            type="button"
+            class="min-h-10 rounded-lg border border-slate-300 bg-white px-3 text-sm font-bold text-slate-700 hover:bg-slate-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-cyan-800"
+            data-testid="kiosk-exit"
+            @click="switchSurfaceMode('workspace')"
+          >
+            返回工作台
           </button>
           <button
             type="button"
@@ -754,7 +770,7 @@ function resetExternal() {
 
         <div v-if="!externalSubmitted" class="mt-4 flex flex-wrap gap-2">
           <button type="button" class="min-h-11 rounded-xl bg-cyan-900 px-5 text-sm font-bold text-white" data-testid="kiosk-external-submit" @click="submitExternal">
-            提交给医生
+            确认信息（演示）
           </button>
           <button type="button" class="min-h-11 rounded-xl border border-slate-300 bg-white px-4 text-sm font-bold text-slate-700" @click="back">
             返回
@@ -789,11 +805,11 @@ function resetExternal() {
             </div>
             <div class="rounded-xl border border-cyan-200 bg-cyan-50 p-3">
               <p class="mb-1 text-xs font-bold text-cyan-800">分流</p>
-              <p class="mb-0 text-sm font-bold text-cyan-950">已提交医生；是否影像检查由医生决定。</p>
+              <p class="mb-0 text-sm font-bold text-cyan-950">演示版未发送给医生。请把资料交给导诊台；是否影像检查由医生决定。</p>
             </div>
           </div>
           <p class="mt-2 mb-0 rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs leading-5 text-slate-600">
-            本次转诊已提交（演示版，仅本次会话，未保存）。医生后台查看需要后续接入。
+            演示版：本次信息没有发送，也没有保存。请携带资料到导诊台，由医生处理。
           </p>
           <div class="mt-3 flex flex-wrap gap-2">
             <button type="button" class="min-h-10 rounded-lg border border-slate-300 bg-white px-3 text-sm font-bold" @click="resetExternal">修改信息</button>

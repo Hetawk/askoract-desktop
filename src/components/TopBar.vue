@@ -10,6 +10,7 @@ defineProps<{
 
 const emit = defineEmits<{
   checkConnection: [];
+  openKiosk: [];
 }>();
 
 const { t, locale } = useI18n();
@@ -138,6 +139,16 @@ onUnmounted(() => {
                 : t("api.disconnected")
           }}
         </span>
+      </button>
+
+      <button
+        type="button"
+        class="min-h-8 rounded-md border border-cyan-700 bg-white px-2.5 font-bold text-cyan-900 hover:bg-cyan-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-cyan-800"
+        :title="t('app.openKioskHint')"
+        data-testid="open-kiosk"
+        @click="emit('openKiosk')"
+      >
+        {{ t("app.openKiosk") }}
       </button>
 
       <div class="relative" data-testid="contact-menu">

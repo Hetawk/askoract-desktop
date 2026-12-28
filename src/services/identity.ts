@@ -1,5 +1,11 @@
 const API_BASE_URL = "http://127.0.0.1:8765";
 
+/**
+ * Camera frames stay in local memory (see AGENTS.md). Keep this false until a
+ * face-recognition path has been approved and the core API serves the route.
+ */
+export const IDENTITY_UPLOAD_ENABLED = false;
+
 export interface IdentityResult {
   ok: boolean;
   available: boolean;

@@ -12,6 +12,7 @@ import CaseIntakePanel from "./components/CaseIntakePanel.vue";
 import ClinicalToolsPanel from "./components/ClinicalToolsPanel.vue";
 import HowToUseGuide from "./components/HowToUseGuide.vue";
 import KioskFlow from "./components/KioskFlow.vue";
+import { readSurfaceMode, switchSurfaceMode } from "./services/surfaceMode";
 import TopBar from "./components/TopBar.vue";
 import TranscriptPanel from "./components/TranscriptPanel.vue";
 import UpdateNotice from "./components/UpdateNotice.vue";
@@ -155,8 +156,8 @@ function readStoredBargeIn(): boolean {
 
 const { t, locale } = useI18n();
 const nativeApp = isTauri();
-/** Patient-facing kiosk flow by default; unit tests exercise the workspace UI. */
-const kioskMode = ref(import.meta.env.MODE !== "test");
+/** Staff workspace by default; the patient kiosk is opt-in from the top bar. */
+const kioskMode = ref(readSurfaceMode() === "kiosk");
 const wakePhrase = resolveWakePhrase();
 const webSpeechSupported = isWakeSpeechAvailable();
 
@@ -1908,7 +1909,11 @@ function stopSpeaking(opts: { resumeWake?: boolean } = {}) {
 <template>
   <KioskFlow v-if="kioskMode" />
   <div v-else class="flex h-dvh min-h-0 flex-col overflow-hidden bg-slate-50 text-slate-900">
-    <TopBar :api-status="apiStatus" @check-connection="refreshApiStatus" />
+    <TopBar
+      :api-status="apiStatus"
+      @check-connection="refreshApiStatus"
+      @open-kiosk="switchSurfaceMode('kiosk')"
+    />
 
     <main
       class="mx-auto flex min-h-0 w-full min-w-0 max-w-[92rem] flex-1 flex-col gap-1.5 overflow-hidden px-3 py-1.5 sm:gap-2.5 sm:px-5 sm:py-2.5 lg:gap-3 lg:px-8 lg:py-3 short:gap-1 short:py-1"

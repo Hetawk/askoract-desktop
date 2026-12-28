@@ -70,7 +70,6 @@
   "请填写病历/病理报告摘要，或上传 PDF。": "Enter the record/pathology summary or upload a PDF.",
   "请选择是否有影像资料。": "Please choose whether imaging is available.",
   "请上传影像图片（PNG/JPEG）。": "Upload the imaging file (PNG/JPEG).",
-  "提交给医生": "Submit to clinician",
   "转诊结果": "Referral result",
   "影像分割": "Imaging segmentation",
   "模型未接入，未生成病灶区域。": "Model not connected — no lesion region was generated.",
@@ -78,8 +77,6 @@
   "模型未接入，未生成药物预测。": "Model not connected — no drug prediction was generated.",
   "辅助诊疗意见": "Clinical assistance",
   "分流": "Routing",
-  "已提交医生；是否影像检查由医生决定。": "Submitted to a clinician; the clinician decides whether imaging is needed.",
-  "本次转诊已提交（演示版，仅本次会话，未保存）。医生后台查看需要后续接入。": "Referral submitted for this demo (session only, not saved). Clinician review needs a later integration.",
   "来源出处": "Sources",
   "用药建议与辅助诊疗建议的来源": "Sources for medication and clinical assistance",
   "这里将展示每条用药建议、辅助诊疗意见对应的指南、文献、药品说明书和数据集。当前数据集未接入，只显示接口状态。": "This page will show the guideline, literature, medication label and dataset behind each recommendation. Datasets are not connected yet; only interface status is shown.",
@@ -160,13 +157,17 @@
   "分类中…": "Classifying…",
   "分类结果": "Classification result",
   "需医生确认；分类不是诊断。": "Requires clinician review; classification is not a diagnosis.",
-  "辅助分类仅用于医生参考，不用于患者自行诊断或用药。":
-    "Assisted classification is for clinician reference only; it is not for patient self-diagnosis or medication decisions.",
+  "辅助分类仅用于医生参考，不用于患者自行诊断或用药。": "Assisted classification is for clinician reference only; it is not for patient self-diagnosis or medication decisions.",
   "无法连接分类服务，请医生判断。": "Classification service unavailable — a clinician must decide.",
   "胸部 CT 肺肿瘤亚型": "Chest CT lung tumour subtype",
   "皮肤病变": "Skin lesion",
   "多癌种病理": "Multi-cancer pathology",
   "视网膜 OCT": "Retinal OCT",
   "胃肠镜病变": "GI endoscopy lesion",
-  "胸部 X 光": "Chest X-ray"
+  "胸部 X 光": "Chest X-ray",
+  "确认信息（演示）": "Confirm details (demo)",
+  "演示版未发送给医生。请把资料交给导诊台；是否影像检查由医生决定。": "Demo: nothing was sent to a clinician. Please hand your documents to the triage desk; a clinician decides whether imaging is needed.",
+  "演示版：本次信息没有发送，也没有保存。请携带资料到导诊台，由医生处理。": "Demo: this information was not sent and not saved. Please take your documents to the triage desk for a clinician.",
+  "人脸识别未启用：照片未离开本机，也未保存。请人工核验。": "Face recognition is off: the photo did not leave this device and was not saved. Please verify identity in person.",
+  "返回工作台": "Staff workspace"
 }

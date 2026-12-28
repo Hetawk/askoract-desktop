@@ -15,6 +15,8 @@ export const zhCN: MessageSchema = {
     tabReview: "审阅",
     tabWorkflow: "流程",
     contact: "联系",
+    openKiosk: "患者自助",
+    openKioskHint: "打开患者自助就诊界面（演示）。在该界面点击“返回工作台”即可回来。",
     contactAria: "联系 AskOrAct 团队",
   },
   contact: {
