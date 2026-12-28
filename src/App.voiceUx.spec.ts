@@ -468,6 +468,8 @@ describe("multi-turn follow-up listening", () => {
 
   it("defers follow-up until auto-speak finishes so TTS does not burn the idle window", async () => {
     localStorage.setItem("askoract.desktop.autoSpeak", "1");
+    // This case is about the system voice; "auto" would pick Kokoro here.
+    localStorage.setItem("askoract.desktop.speechOutputEngine", "system");
     const spoken: Array<{ onend: ((ev: Event) => void) | null }> = [];
     class FakeUtterance {
       text: string;

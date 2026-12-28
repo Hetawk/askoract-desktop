@@ -104,12 +104,14 @@ export const en = {
     whisperBaseSparkUnavailable: "Whisper Base · Spark (not connected yet)",
     speechOutputEngine: "Speech output",
     speechOutputEngineHint:
-      "System voices stay on this device. Kokoro sends reply text to Spark through the private SSH tunnel only when selected.",
+      "Best available uses Kokoro on the Spark when its voice service is running, and the best natural system voice otherwise. Kokoro sends the reply text to the Spark through the private SSH tunnel.",
+    autoSpeech: "Best available · now: {engine}",
+    noSpeechEngine: "no voice available",
     systemSpeech: "System speech · this device",
     kokoroSpark: "Kokoro · Spark",
     kokoroSparkUnavailable: "Kokoro · Spark (not connected yet)",
     speechVoice: "Voice",
-    systemVoiceDefault: "System default voice",
+    systemVoiceDefault: "Best natural voice for the language",
     sparkVoiceHint: "Choose an installed Kokoro voice on Spark.",
     sparkVoicesUnavailable:
       "Spark voices are not reachable yet. Check the SSH tunnel and voice service.",

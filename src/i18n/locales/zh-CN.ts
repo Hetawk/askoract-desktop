@@ -106,12 +106,14 @@ export const zhCN: MessageSchema = {
     whisperBaseSparkUnavailable: "Whisper Base · Spark（尚未连接）",
     speechOutputEngine: "语音输出",
     speechOutputEngineHint:
-      "系统语音保留在本机。仅选择 Kokoro 时，回复文本才会通过专用 SSH 隧道发送到 Spark。",
+      "“最佳可用”会在 Spark 语音服务运行时使用 Kokoro，否则使用本机最自然的系统语音。Kokoro 会通过专用 SSH 隧道把回复文本发送到 Spark。",
+    autoSpeech: "最佳可用 · 当前：{engine}",
+    noSpeechEngine: "没有可用语音",
     systemSpeech: "系统语音 · 本机",
     kokoroSpark: "Kokoro · Spark",
     kokoroSparkUnavailable: "Kokoro · Spark（尚未连接）",
     speechVoice: "声音",
-    systemVoiceDefault: "系统默认声音",
+    systemVoiceDefault: "该语言最自然的声音",
     sparkVoiceHint: "选择 Spark 上已安装的 Kokoro 声音。",
     sparkVoicesUnavailable:
       "暂时无法访问 Spark 声音。请检查 SSH 隧道和语音服务。",

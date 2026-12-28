@@ -18,6 +18,8 @@ const props = defineProps<{
   modelStatus?: ModelStatus | null;
   speechInputModel: SpeechInputModel;
   speechOutputEngine: SpeechOutputEngine;
+  /** Engine that speaks now (resolved from the preference); null = none. */
+  activeSpeechEngine?: "system" | "kokoro-spark" | null;
   speechOutputVoice: string;
   systemSpeechVoice: string;
   systemVoices: Array<{ id: string; label: string }>;
@@ -226,6 +228,18 @@ function sparkModelLabel(model: "qwen3-8b" | "qwen3-32b", name: string): string 
               )
             "
           >
+            <option value="auto">
+              {{
+                t("advanced.autoSpeech", {
+                  engine:
+                    activeSpeechEngine === "kokoro-spark"
+                      ? t("advanced.kokoroSpark")
+                      : activeSpeechEngine === "system"
+                        ? t("advanced.systemSpeech")
+                        : t("advanced.noSpeechEngine"),
+                })
+              }}
+            </option>
             <option value="system">{{ t("advanced.systemSpeech") }}</option>
             <option
               value="kokoro-spark"
@@ -240,7 +254,10 @@ function sparkModelLabel(model: "qwen3-8b" | "qwen3-32b", name: string): string 
           </select>
         </label>
 
-        <label v-if="speechOutputEngine === 'system'" class="mt-3 block text-sm text-slate-800">
+        <label
+          v-if="speechOutputEngine === 'system' || (speechOutputEngine === 'auto' && activeSpeechEngine !== 'kokoro-spark')"
+          class="mt-3 block text-sm text-slate-800"
+        >
           <span class="font-bold">{{ t("advanced.speechVoice") }}</span>
           <select
             class="mt-2 min-h-10 w-full rounded-md border border-slate-300 bg-white px-2.5 text-sm focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-cyan-800"

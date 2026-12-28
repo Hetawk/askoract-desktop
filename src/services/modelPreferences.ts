@@ -1,10 +1,11 @@
 export type ChatModel = "qwen3-8b" | "qwen3-32b" | "configured";
 export type SpeechInputModel = "whisper-tiny" | "whisper-base-spark";
-export type SpeechOutputEngine = "system" | "kokoro-spark";
+/** "auto" = best available engine (see services/speech/engines.ts). */
+export type SpeechOutputEngine = "auto" | "system" | "kokoro-spark";
 
 export const DEFAULT_CHAT_MODEL: ChatModel = "qwen3-8b";
 export const DEFAULT_SPEECH_INPUT_MODEL: SpeechInputModel = "whisper-tiny";
-export const DEFAULT_SPEECH_OUTPUT_ENGINE: SpeechOutputEngine = "system";
+export const DEFAULT_SPEECH_OUTPUT_ENGINE: SpeechOutputEngine = "auto";
 export const CHAT_MODEL_STORAGE_KEY = "askoract.desktop.chatModel";
 export const SPEECH_INPUT_MODEL_STORAGE_KEY = "askoract.desktop.speechInputModel";
 export const SPEECH_OUTPUT_ENGINE_STORAGE_KEY =
@@ -63,8 +64,9 @@ export function persistSpeechInputModel(value: SpeechInputModel): void {
 }
 
 export function readStoredSpeechOutputEngine(): SpeechOutputEngine {
-  return readStorage(SPEECH_OUTPUT_ENGINE_STORAGE_KEY) === "kokoro-spark"
-    ? "kokoro-spark"
+  const stored = readStorage(SPEECH_OUTPUT_ENGINE_STORAGE_KEY);
+  return stored === "kokoro-spark" || stored === "system"
+    ? stored
     : DEFAULT_SPEECH_OUTPUT_ENGINE;
 }
 

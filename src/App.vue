@@ -79,6 +79,8 @@ import {
   speechLanguageToBcp47,
   type SpeechLanguage,
 } from "./services/speechLanguage";
+import { resolveSpeechEngine } from "./services/speech/engines";
+import { pickSystemVoice } from "./services/speech/systemVoice";
 import {
   pickSparkVoice,
   speechLanguageForLocale,
@@ -247,6 +249,14 @@ const systemVoices = ref<Array<{ id: string; label: string }>>([]);
 const sparkVoices = ref<SparkVoice[]>([]);
 const sparkWhisperAvailable = ref(false);
 const sparkKokoroAvailable = ref(false);
+/** The engine that will speak the next reply, or null when none can. */
+function currentSpeechEngine() {
+  // Checked each time: system voices can appear after start-up.
+  return resolveSpeechEngine(speechOutputEngine.value, {
+    "kokoro-spark": nativeApp && sparkKokoroAvailable.value,
+    system: isSpeechSynthesisAvailable(),
+  });
+}
 const turnQueue = ref<QueuedTurn[]>([]);
 const queueNotice = ref("");
 const feedbackElapsedMs = ref(0);
@@ -1646,7 +1656,7 @@ async function requestFeedback(opts: { auto?: boolean } = {}) {
       const willAutoSpeak =
         replyReady &&
         autoSpeakEnabled.value &&
-        isSpeechSynthesisAvailable();
+        currentSpeechEngine() !== null;
       if (canFollowUp) {
         transcript.value = [];
         draftText.value = "";
@@ -1785,12 +1795,12 @@ function speakFeedback(
   if ("speechSynthesis" in window) {
     window.speechSynthesis.cancel();
   }
-  if (speechOutputEngine.value === "kokoro-spark") {
+  if (currentSpeechEngine() === "kokoro-spark") {
     void speakSparkFeedback(trimmed, opts);
     return;
   }
   sparkSpeechPreparing.value = false;
-  if (!isSpeechSynthesisAvailable()) {
+  if (currentSpeechEngine() !== "system") {
     if (!opts.auto) {
       feedbackError.value = t("errors.speakUnavailable");
     }
@@ -1798,10 +1808,11 @@ function speakFeedback(
   }
   const utterance = new SpeechSynthesisUtterance(trimmed);
   utterance.lang = speechLanguageToBcp47(speechLanguage.value);
+  const installed = window.speechSynthesis.getVoices();
+  // A pinned voice wins; otherwise the best natural voice for the language.
   utterance.voice =
-    window.speechSynthesis
-      .getVoices()
-      .find((voice) => voice.voiceURI === systemSpeechVoice.value) ?? null;
+    installed.find((voice) => voice.voiceURI === systemSpeechVoice.value) ??
+    pickSystemVoice(installed, speechLanguage.value);
   utterance.onstart = handleSpeechStart;
   utterance.onend = () => handleSpeechEnd(opts);
   utterance.onerror = () =>
@@ -2163,6 +2174,7 @@ function stopSpeaking(opts: { resumeWake?: boolean } = {}) {
             :model-status="modelStatus"
             :speech-input-model="speechInputModel"
             :speech-output-engine="speechOutputEngine"
+            :active-speech-engine="currentSpeechEngine()"
             :speech-output-voice="speechOutputVoice"
             :system-speech-voice="systemSpeechVoice"
             :system-voices="systemVoices"

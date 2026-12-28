@@ -30,6 +30,10 @@ language.
   one is running. Otherwise the app says "No vision model is running".
 - **New frame.** A fixed top bar and a sidebar that collapses (Conversation,
   Sessions, Help, Patient kiosk). The app uses the full window width.
+- **Better voice by default.** Speech output now uses the best voice that is
+  available: Kokoro on the Spark when its voice service is running, otherwise
+  the most natural system voice for the language. Novelty system voices are
+  never chosen. A voice you pick yourself is never replaced by another one.
 - **Same controls in the same corner.** Language and Help sit at the top left
   on every screen, the kiosk included. Sources moved into the sidebar.
 - **Kiosk exit for staff.** Press and hold **‹ Staff** at the top left for two
