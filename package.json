@@ -29,6 +29,8 @@
     "@tauri-apps/api": "^2.13.0",
     "@tauri-apps/plugin-process": "^2.4.0",
     "@tauri-apps/plugin-updater": "^2.14.1",
+    "jsbarcode": "^3.12.3",
+    "qrcode-generator": "^1.5.2",
     "vue": "^3.5.13",
     "vue-i18n": "^11.4.24"
   },

@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed } from "vue";
 import { useI18n } from "vue-i18n";
+import { displayName, maskDocumentNumber } from "../../services/identityDocument";
 import { stepsFor, type KioskAnswers, type KioskStepId } from "../../services/kioskFlow";
 
 /** Everything the patient entered, each with its own Edit, before one Confirm. */
@@ -19,6 +20,13 @@ const rows = computed(() => {
         ? t("kiosk.document.none")
         : t("kiosk.document.added", { name: a.documentName }),
     imaging: a.imaging ? t(`kiosk.imaging.${a.imaging}`) : "",
+    // Review shows the name and a masked document, never the full number.
+    identity: [
+      displayName(a.familyName, a.givenName),
+      a.documentType && a.documentType !== "not_provided"
+        ? `${t(`kiosk.identity.types.${a.documentType}`)} ${maskDocumentNumber(a.documentNumber)}`
+        : t("kiosk.identity.types.not_provided"),
+    ].join(" · "),
   };
   return stepsFor(a)
     .filter((step) => step !== "review" && step !== "done")

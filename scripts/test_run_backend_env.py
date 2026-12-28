@@ -11,6 +11,7 @@ from unittest.mock import patch
 
 from run_backend import (
     database_endpoint,
+    ensure_identity_key,
     load_development_environment,
     report_database,
     wait_for_database,
@@ -143,6 +144,22 @@ class RunBackendEnvTests(unittest.TestCase):
         self.assertIn("NOT REACHABLE", text)
         self.assertNotIn(marker, text)
         self.assertNotIn("postgresql://", text)
+
+    def test_identity_key_is_created_once_in_a_private_file(self) -> None:
+        import base64
+        import stat
+
+        with TemporaryDirectory() as temp_dir:
+            key_file = Path(temp_dir) / "nested" / "identity.key"
+            with patch.dict(os.environ, {}, clear=True):
+                self.assertTrue(ensure_identity_key(key_file))
+                first = os.environ["ASKORACT_IDENTITY_KEY"]
+            self.assertEqual(len(base64.urlsafe_b64decode(first)), 32)
+            if os.name != "nt":
+                self.assertEqual(stat.S_IMODE(key_file.stat().st_mode), 0o600)
+            with patch.dict(os.environ, {}, clear=True):
+                self.assertTrue(ensure_identity_key(key_file))
+                self.assertEqual(os.environ["ASKORACT_IDENTITY_KEY"], first)
 
 
 if __name__ == "__main__":

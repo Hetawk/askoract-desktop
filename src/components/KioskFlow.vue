@@ -12,9 +12,13 @@ import {
   withVisitType,
   type KioskStepId,
 } from "../services/kioskFlow";
+import { printReport } from "../services/reportExport";
 import { switchSurfaceMode } from "../services/surfaceMode";
+import { createVisit, type IssuedVisit } from "../services/visits";
 import KioskStaffExit from "./KioskStaffExit.vue";
 import KioskChoiceCard from "./kiosk/KioskChoiceCard.vue";
+import KioskIdentityStep from "./kiosk/KioskIdentityStep.vue";
+import KioskVisitSlip from "./kiosk/KioskVisitSlip.vue";
 import KioskPhotoDialog from "./kiosk/KioskPhotoDialog.vue";
 import KioskReview from "./kiosk/KioskReview.vue";
 import KioskVoiceField from "./kiosk/KioskVoiceField.vue";
@@ -55,8 +59,43 @@ function setLocale(next: "en" | "zh-CN") {
   persistLocale(next as AppLocale);
 }
 
+const issued = ref<IssuedVisit | null>(null);
+const submitting = ref(false);
+const submitFailed = ref(false);
+
+/** Confirm issues today's visit number; a failure still sends the patient to the desk. */
+async function confirmVisit() {
+  if (submitting.value) return;
+  submitting.value = true;
+  submitFailed.value = false;
+  try {
+    issued.value = await createVisit(answers.value, speechLanguage.value);
+    step.value = "done";
+  } catch {
+    submitFailed.value = true;
+  } finally {
+    submitting.value = false;
+  }
+}
+
 function goNext() {
+  if (step.value === "review") {
+    void confirmVisit();
+    return;
+  }
   step.value = nextStep(step.value, answers.value);
+}
+
+const printing = ref(false);
+async function printSlip() {
+  printing.value = true;
+  try {
+    await printReport();
+  } catch {
+    // The number stays on screen; staff can read it out.
+  } finally {
+    printing.value = false;
+  }
 }
 
 function goBack() {
@@ -94,6 +133,8 @@ function leaveKiosk() {
 
 function startOver() {
   answers.value = emptyAnswers();
+  issued.value = null;
+  submitFailed.value = false;
   photoPreview.value = "";
   helpOpen.value = false;
   step.value = "path";
@@ -180,16 +221,35 @@ const BAR_BUTTON =
           <KioskChoiceCard :title="t('kiosk.imaging.unsure')" :icon="ICONS.unsure" :selected="answers.imaging === 'unsure'" data-testid="kiosk-imaging-unsure" @choose="choose(() => (answers.imaging = 'unsure'))" />
         </div>
 
-        <KioskReview v-else-if="step === 'review'" class="mt-8" :answers="answers" @edit="step = $event" />
+        <KioskIdentityStep v-else-if="step === 'identity'" class="mt-8" :answers="answers" @update="answers = { ...answers, ...$event }" />
 
-        <div v-else class="text-center" data-testid="kiosk-done">
-          <span class="mx-auto flex h-24 w-24 items-center justify-center rounded-full bg-emerald-100 text-emerald-700" aria-hidden="true">
-            <svg class="h-14 w-14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path :d="ICONS.yes" /></svg>
-          </span>
-          <h1 class="m-0 mt-6 text-4xl font-bold tracking-tight">{{ t("kiosk.done.title") }}</h1>
-          <p class="mx-auto mt-3 mb-0 max-w-2xl text-2xl leading-9 text-slate-700">{{ t("kiosk.done.body") }}</p>
-          <p class="mx-auto mt-4 mb-0 max-w-2xl text-lg leading-8 text-slate-600">{{ t("kiosk.done.notSent") }}</p>
-          <p class="mt-6 mb-0 text-lg text-slate-500" role="status">{{ t("kiosk.done.reset", { seconds: resetIn }) }}</p>
+        <div v-else-if="step === 'review'" class="mt-8">
+          <KioskReview :answers="answers" @edit="step = $event" />
+          <p v-if="submitting" class="mt-4 mb-0 rounded-2xl bg-slate-100 px-5 py-4 text-xl font-semibold text-slate-800" data-testid="kiosk-submitting">
+            <SpinnerLabel :label="t('kiosk.review.submitting')" />
+          </p>
+          <p v-else-if="submitFailed" class="mt-4 mb-0 rounded-2xl border border-rose-300 bg-rose-50 px-5 py-4 text-xl font-semibold text-rose-900" role="alert" data-testid="kiosk-submit-failed">
+            {{ t("kiosk.review.failed") }}
+          </p>
+        </div>
+
+        <div v-else class="grid items-center gap-8 md:grid-cols-2" data-testid="kiosk-done">
+          <div class="text-center md:text-left">
+            <span class="inline-flex h-16 w-16 items-center justify-center rounded-full bg-emerald-100 text-emerald-700" aria-hidden="true">
+              <svg class="h-10 w-10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path :d="ICONS.yes" /></svg>
+            </span>
+            <h1 class="m-0 mt-3 text-3xl font-bold tracking-tight">{{ t("kiosk.done.title") }}</h1>
+            <template v-if="issued">
+              <p class="m-0 mt-4 text-xl font-semibold text-slate-600">{{ t("kiosk.done.yourNumber") }}</p>
+              <p class="m-0 text-8xl font-black leading-none tracking-tight text-cyan-900" data-testid="kiosk-visit-number">{{ issued.visitNumber }}</p>
+              <p class="mt-4 mb-0 text-2xl leading-9 text-slate-700">{{ t("kiosk.done.body") }}</p>
+              <button type="button" class="mt-5 min-h-16 rounded-2xl border-2 border-cyan-800 bg-white px-8 text-xl font-bold text-cyan-900 hover:bg-cyan-50 focus-visible:outline-4 focus-visible:outline-offset-2 focus-visible:outline-cyan-700 disabled:opacity-60" :disabled="printing" data-testid="kiosk-print-slip" @click="printSlip">
+                {{ printing ? t("kiosk.done.printing") : t("kiosk.done.printSlip") }}
+              </button>
+            </template>
+            <p class="mt-5 mb-0 text-lg text-slate-500" role="status">{{ t("kiosk.done.reset", { seconds: resetIn }) }}</p>
+          </div>
+          <KioskVisitSlip v-if="issued" class="mx-auto" :visit="issued" :path="answers.path" :visit-type="answers.visitType" />
         </div>
       </div>
     </main>
@@ -203,7 +263,7 @@ const BAR_BUTTON =
         <button v-if="step === 'done'" type="button" :class="[BAR_BUTTON, 'bg-cyan-900 text-white hover:bg-cyan-950']" data-testid="kiosk-start-over" @click="startOver">
           {{ t("kiosk.startOver") }}
         </button>
-        <button v-else type="button" :class="[BAR_BUTTON, 'bg-cyan-900 text-white hover:bg-cyan-950']" :disabled="!canContinue" data-testid="kiosk-continue" @click="goNext">
+        <button v-else type="button" :class="[BAR_BUTTON, 'bg-cyan-900 text-white hover:bg-cyan-950']" :disabled="!canContinue || submitting" data-testid="kiosk-continue" @click="goNext">
           {{ step === "review" ? t("kiosk.confirm") : t("kiosk.continue") }}
         </button>
       </div>

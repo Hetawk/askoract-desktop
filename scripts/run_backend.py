@@ -9,6 +9,8 @@ from __future__ import annotations
 
 import argparse
 import os
+import base64
+import secrets
 import signal
 import socket
 import sys
@@ -50,6 +52,8 @@ ALLOWED_ENV_KEYS = frozenset(
         "ASKORACT_VISION_API_URL",
         "ASKORACT_VISION_MODEL",
         "ASKORACT_SPARK_VISION_PORT",
+        "ASKORACT_IDENTITY_KEY",
+        "ASKORACT_REQUIRE_IDENTITY_REVIEW",
     }
 )
 def _parse_env_assignments(text: str) -> dict[str, str]:
@@ -157,6 +161,32 @@ def qwen_config_status() -> dict[str, bool]:
     }
 
 
+IDENTITY_KEY_FILE = Path.home() / ".config" / "askoract" / "identity.key"
+
+
+def ensure_identity_key(key_file: Path | None = None) -> bool:
+    """Make sure the key that encrypts document numbers exists on this computer.
+
+    The key lives in a private file outside the repository and outside the
+    database. It is never printed. Returns True when a key is available.
+    """
+    if os.environ.get("ASKORACT_IDENTITY_KEY", "").strip():
+        return True
+    path = key_file or IDENTITY_KEY_FILE
+    try:
+        if not path.is_file():
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.touch(mode=0o600, exist_ok=False)
+            path.write_text(
+                base64.urlsafe_b64encode(secrets.token_bytes(32)).decode("ascii"),
+                encoding="ascii",
+            )
+        os.environ["ASKORACT_IDENTITY_KEY"] = path.read_text(encoding="ascii").strip()
+    except OSError:
+        return False
+    return bool(os.environ["ASKORACT_IDENTITY_KEY"])
+
+
 def database_endpoint() -> tuple[str, int] | None:
     """Host and port of the configured database. Never returns or logs the URL."""
     try:
@@ -257,6 +287,11 @@ def main() -> int:
     runs_root = Path(os.environ.get("ASKORACT_RUNS_ROOT", REPO_ROOT / "runs"))
     # SIGTERM must reach the finally block so the tunnel is closed on exit.
     signal.signal(signal.SIGTERM, _raise_keyboard_interrupt)
+    if not ensure_identity_key():
+        print(
+            "Identity key unavailable: document numbers will not be stored.",
+            file=sys.stderr,
+        )
     tunnel = start_spark_tunnel()
     threading.Thread(
         target=lambda: report_database(wait_for_database()),

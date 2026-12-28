@@ -7,6 +7,7 @@ export type KioskPath = "hospital" | "referral";
 export type VisitType = "first" | "followup";
 export type ImagingAnswer = "yes" | "no" | "unsure";
 export type DocumentAnswer = "photo" | "upload" | "none";
+import { documentNumberIsValid, type DocumentType } from "./identityDocument";
 
 export type KioskStepId =
   | "path"
@@ -14,6 +15,7 @@ export type KioskStepId =
   | "problem"
   | "document"
   | "imaging"
+  | "identity"
   | "review"
   | "done";
 
@@ -25,6 +27,13 @@ export interface KioskAnswers {
   /** Name of the photo or file kept in memory (never uploaded by the kiosk). */
   documentName: string;
   imaging: ImagingAnswer | null;
+  /** Identity, used for the visit slip and the staff queue (test mode: made-up only). */
+  familyName: string;
+  givenName: string;
+  birthDate: string;
+  documentType: DocumentType | null;
+  documentNumber: string;
+  documentCountry: string;
 }
 
 export function emptyAnswers(): KioskAnswers {
@@ -35,6 +44,12 @@ export function emptyAnswers(): KioskAnswers {
     document: null,
     documentName: "",
     imaging: null,
+    familyName: "",
+    givenName: "",
+    birthDate: "",
+    documentType: null,
+    documentNumber: "",
+    documentCountry: "",
   };
 }
 
@@ -42,11 +57,11 @@ export function emptyAnswers(): KioskAnswers {
 export function stepsFor(answers: KioskAnswers): KioskStepId[] {
   if (answers.path === "hospital") {
     return answers.visitType === "followup"
-      ? ["path", "visitType", "problem", "document", "review", "done"]
-      : ["path", "visitType", "problem", "review", "done"];
+      ? ["path", "visitType", "problem", "document", "identity", "review", "done"]
+      : ["path", "visitType", "problem", "identity", "review", "done"];
   }
   if (answers.path === "referral") {
-    return ["path", "document", "imaging", "problem", "review", "done"];
+    return ["path", "document", "imaging", "problem", "identity", "review", "done"];
   }
   return ["path"];
 }
@@ -69,6 +84,13 @@ export function stepIsAnswered(step: KioskStepId, answers: KioskAnswers): boolea
       );
     case "imaging":
       return answers.imaging !== null;
+    case "identity":
+      // A family name is needed; the document is optional ("I do not have it with me").
+      return (
+        answers.familyName.trim() !== "" &&
+        answers.documentType !== null &&
+        documentNumberIsValid(answers.documentType, answers.documentNumber)
+      );
     case "review":
     case "done":
       return true;
@@ -97,7 +119,7 @@ export function progressFor(
 ): { current: number; total: number } {
   const steps: KioskStepId[] = stepsFor(answers).filter((step) => step !== "done");
   // Until a path is chosen the rest is unknown; show the shortest real flow.
-  const total = answers.path === null ? 4 : steps.length;
+  const total = answers.path === null ? 5 : steps.length;
   const index = steps.indexOf(current);
   return { current: index < 0 ? total : index + 1, total };
 }

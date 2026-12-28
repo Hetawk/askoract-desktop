@@ -8,6 +8,9 @@ import BusyStatusStrip from "./components/BusyStatusStrip.vue";
 import AppTour from "./components/AppTour.vue";
 import EvidenceSourcesPanel from "./components/EvidenceSourcesPanel.vue";
 import HelpView from "./components/HelpView.vue";
+import ConnectionsView from "./components/visits/ConnectionsView.vue";
+import IncomingPatientsView from "./components/visits/IncomingPatientsView.vue";
+import { useVisitQueue } from "./composables/useVisitQueue";
 import SessionsView from "./components/sessions/SessionsView.vue";
 import SidebarNav from "./components/shell/SidebarNav.vue";
 import {
@@ -223,6 +226,10 @@ const bargeInEnabled = ref(readStoredBargeIn());
 const speechLanguage = ref<SpeechLanguage>(readStoredSpeechLanguage());
 const chatModel = ref<ChatModel>(readStoredChatModel());
 const appView = ref<AppView>("conversation");
+const visitQueue = useVisitQueue();
+const waitingCount = computed(
+  () => visitQueue.visits.value.filter((visit) => visit.status === "waiting").length,
+);
 const historyLoaded = ref(false);
 const sidebarCollapsed = ref(readSidebarCollapsed());
 // First run shows the tour once; unit tests drive the workspace directly.
@@ -1316,6 +1323,10 @@ onMounted(async () => {
   if (kioskMode.value) {
     return;
   }
+  // The staff queue polls only in the workspace, and never in unit tests.
+  if (import.meta.env.MODE !== "test") {
+    visitQueue.start();
+  }
   window.addEventListener("keydown", onKeydown);
   refreshSystemVoices();
   window.speechSynthesis?.addEventListener("voiceschanged", refreshSystemVoices);
@@ -2013,6 +2024,7 @@ function stopSpeaking(opts: { resumeWake?: boolean } = {}) {
       :view="appView"
       :collapsed="sidebarCollapsed"
       :session-count="sessionCount"
+      :waiting-count="waitingCount"
       @update:view="appView = $event"
       @update:collapsed="setSidebarCollapsed"
       @open-kiosk="switchSurfaceMode('kiosk')"
@@ -2022,6 +2034,23 @@ function stopSpeaking(opts: { resumeWake?: boolean } = {}) {
       class="flex min-h-0 min-w-0 flex-1 flex-col p-3 sm:p-4 lg:p-6"
     >
       <SessionsView :turns="conversationHistory" :loading="!historyLoaded" />
+    </div>
+    <div
+      v-else-if="appView === 'incoming'"
+      class="flex min-h-0 min-w-0 flex-1 flex-col p-3 sm:p-4 lg:p-6"
+    >
+      <IncomingPatientsView
+        :visits="visitQueue.visits.value"
+        :state="visitQueue.state.value"
+        @status="(id, status) => void visitQueue.changeStatus(id, status).catch(() => visitQueue.refresh())"
+        @retry="visitQueue.refresh"
+      />
+    </div>
+    <div
+      v-else-if="appView === 'connections'"
+      class="flex min-h-0 min-w-0 flex-1 flex-col p-3 sm:p-4 lg:p-6"
+    >
+      <ConnectionsView />
     </div>
     <div
       v-else-if="appView === 'sources'"

@@ -6,6 +6,7 @@ defineProps<{
   view: AppView;
   collapsed: boolean;
   sessionCount: number;
+  waitingCount?: number;
 }>();
 
 const emit = defineEmits<{
@@ -19,8 +20,10 @@ const { t } = useI18n();
 const ITEMS: Array<{ id: AppView; icon: string }> = [
   // Simple line icons (24 × 24 paths), drawn for this app.
   { id: "conversation", icon: "M4 5h16v10H9l-5 4z" },
+  { id: "incoming", icon: "M8 11a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM2 20c0-3.3 2.7-6 6-6s6 2.7 6 6M17 8v6M14 11h6" },
   { id: "sessions", icon: "M5 4h14v16H5zM8 8h8M8 12h8M8 16h5" },
   { id: "sources", icon: "M6 4h9l3 3v13H6zM14 4v4h4M9 12h6M9 16h6" },
+  { id: "connections", icon: "M9 7H7a5 5 0 0 0 0 10h2M15 7h2a5 5 0 0 1 0 10h-2M8 12h8" },
   { id: "help", icon: "M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM9.5 9.5a2.5 2.5 0 1 1 3.5 2.3c-.7.3-1 .8-1 1.7M12 17h.01" },
 ];
 const KIOSK_ICON = "M7 3h10v18H7zM10 17h4";
@@ -56,6 +59,14 @@ const ITEM =
         <path :d="item.icon" />
       </svg>
       <span v-if="!collapsed" class="min-w-0 flex-1 truncate text-left">{{ t(`nav.${item.id}`) }}</span>
+      <span
+        v-if="item.id === 'incoming' && (waitingCount ?? 0) > 0"
+        class="rounded-full bg-amber-500 px-2 py-0.5 text-xs font-bold text-white"
+        :class="collapsed ? 'absolute ml-6 -mt-5' : ''"
+        data-testid="nav-waiting-badge"
+      >
+        {{ waitingCount }}
+      </span>
       <span
         v-if="!collapsed && item.id === 'sessions' && sessionCount > 0"
         class="rounded-full px-2 py-0.5 text-xs font-bold"

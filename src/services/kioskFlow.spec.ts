@@ -16,13 +16,13 @@ describe("kiosk guided flow", () => {
     expect(stepsFor(emptyAnswers())).toEqual(["path"]);
     const hospital = withPath(emptyAnswers(), "hospital");
     expect(stepsFor(withVisitType(hospital, "first"))).toEqual([
-      "path", "visitType", "problem", "review", "done",
+      "path", "visitType", "problem", "identity", "review", "done",
     ]);
     expect(stepsFor(withVisitType(hospital, "followup"))).toEqual([
-      "path", "visitType", "problem", "document", "review", "done",
+      "path", "visitType", "problem", "document", "identity", "review", "done",
     ]);
     expect(stepsFor(withPath(emptyAnswers(), "referral"))).toEqual([
-      "path", "document", "imaging", "problem", "review", "done",
+      "path", "document", "imaging", "problem", "identity", "review", "done",
     ]);
   });
 
@@ -46,6 +46,17 @@ describe("kiosk guided flow", () => {
     expect(stepIsAnswered("problem", { ...base, problem: "Cough" })).toBe(true);
   });
 
+  it("needs a family name; the document is optional but must be valid if given", () => {
+    const base = withVisitType(withPath(emptyAnswers(), "hospital"), "first");
+    expect(stepIsAnswered("identity", base)).toBe(false);
+    const named = { ...base, familyName: "Zhang" };
+    expect(stepIsAnswered("identity", named)).toBe(false);
+    expect(stepIsAnswered("identity", { ...named, documentType: "not_provided" })).toBe(true);
+    const withId: KioskAnswers = { ...named, documentType: "resident_id", documentNumber: "110105194912310021" };
+    expect(stepIsAnswered("identity", withId)).toBe(false);
+    expect(stepIsAnswered("identity", { ...withId, documentNumber: "11010519491231002x" })).toBe(true);
+  });
+
   it("goes back one step and never before the first", () => {
     const answers = withPath(emptyAnswers(), "referral");
     expect(previousStep("imaging", answers)).toBe("document");
@@ -54,11 +65,11 @@ describe("kiosk guided flow", () => {
 
   it("counts questions only, not the closing screen", () => {
     const first = withVisitType(withPath(emptyAnswers(), "hospital"), "first");
-    expect(progressFor("path", emptyAnswers())).toEqual({ current: 1, total: 4 });
-    expect(progressFor("problem", first)).toEqual({ current: 3, total: 4 });
+    expect(progressFor("path", emptyAnswers())).toEqual({ current: 1, total: 5 });
+    expect(progressFor("problem", first)).toEqual({ current: 3, total: 5 });
     expect(progressFor("review", withPath(emptyAnswers(), "referral"))).toEqual({
-      current: 5,
-      total: 5,
+      current: 6,
+      total: 6,
     });
   });
 

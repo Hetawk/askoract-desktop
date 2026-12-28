@@ -30,6 +30,14 @@ language.
   one is running. Otherwise the app says "No vision model is running".
 - **New frame.** A fixed top bar and a sidebar that collapses (Conversation,
   Sessions, Help, Patient kiosk). The app uses the full window width.
+- **Visit numbers and the staff queue.** A check-in at the kiosk gets a daily
+  number (A first visit, B follow-up, R referral) and a slip with a QR code
+  and barcode. Staff see it in **Incoming patients** within seconds, with a
+  count badge, status buttons and a scan box. An identity step collects the
+  name and an optional document; the number is stored encrypted and only its
+  last four characters are shown. **Connections** lists the built-in queue and
+  a hospital-system placeholder that sends nothing. Test mode: made-up
+  details only.
 - **Staff exit that answers.** A tap on **‹ Staff** now shows a clear
   instruction at once; holding shows a filling ring and "Keep holding…"; and
   leaving shows "Opening the staff workspace…" instead of a blank page.
