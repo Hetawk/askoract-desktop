@@ -53,7 +53,7 @@ describe("AskOrAct conversation workstation", () => {
     expect(wrapper.text()).toContain("Install model");
     expect(wrapper.text()).toContain("Download model");
     expect(wrapper.text()).toContain("Turn camera on");
-    expect(wrapper.text()).toContain("How to use");
+    expect(wrapper.text()).toContain("Help");
     expect(wrapper.text()).toMatch(/recommend-only|does not diagnose/i);
     expect(wrapper.find('aside[aria-label="Conversation controls and tools"]').exists()).toBe(true);
     expect(wrapper.find("div.h-dvh.overflow-hidden").exists()).toBe(true);
@@ -70,8 +70,11 @@ describe("AskOrAct conversation workstation", () => {
     expect(wrapper.find("#review-tab").exists()).toBe(false);
     expect(wrapper.find("#workflow-tab").exists()).toBe(false);
     expect(wrapper.find("#feedback-tab").exists()).toBe(false);
-    expect(wrapper.get('[data-testid="how-to-use"]').text()).toContain("How to use");
     expect(wrapper.get('[data-testid="contact-button"]').text()).toBe("Contact");
+    // The guide now lives in Help; the conversation stays mounted behind it.
+    await wrapper.get('[data-testid="nav-help"]').trigger("click");
+    expect(wrapper.get('[data-testid="how-to-use"]').text()).toContain("How to use");
+    expect(wrapper.find('[data-testid="app-main"]').exists()).toBe(true);
     await wrapper.get('[data-testid="how-to-use-toggle"]').trigger("click");
     expect(wrapper.get('[data-testid="how-to-use-body"]').text()).toContain("Hey Acuract");
   });

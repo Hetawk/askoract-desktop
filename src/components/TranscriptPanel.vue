@@ -63,9 +63,22 @@ watch(
   },
 );
 
-function scrollLogToEnd() {
-  if (transcriptLog.value) {
+/** Follow new text only while the reader is at the bottom of the log. */
+const followLatest = ref(true);
+const FOLLOW_SLACK_PX = 48;
+
+function onLogScroll() {
+  const log = transcriptLog.value;
+  if (log) {
+    followLatest.value =
+      log.scrollHeight - log.scrollTop - log.clientHeight <= FOLLOW_SLACK_PX;
+  }
+}
+
+function scrollLogToEnd(force = false) {
+  if (transcriptLog.value && (force || followLatest.value)) {
     transcriptLog.value.scrollTop = transcriptLog.value.scrollHeight;
+    followLatest.value = true;
   }
 }
 
@@ -170,6 +183,7 @@ const statusTone = computed(() => {
         ref="transcriptLog"
         class="flex min-h-0 min-w-0 flex-col space-y-2.5 overflow-y-auto overscroll-contain rounded-lg border border-slate-100 bg-slate-50/80 p-2.5 sm:min-h-[8rem] sm:p-3.5 lg:h-full lg:min-h-[12rem] lg:p-4 short:min-h-0 short:p-2"
         role="log"
+      @scroll.passive="onLogScroll"
       aria-live="polite"
       aria-relevant="additions text"
       :aria-label="t('transcript.logAria')"
@@ -244,6 +258,15 @@ const statusTone = computed(() => {
         </template>
       </div>
       <slot name="attachment" />
+      <button
+        v-if="!followLatest"
+        type="button"
+        class="sticky bottom-1 z-10 order-last min-h-9 self-center rounded-full bg-cyan-900 px-3.5 text-xs font-bold text-white shadow-md hover:bg-cyan-950 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-cyan-800"
+        data-testid="jump-to-latest"
+        @click="scrollLogToEnd(true)"
+      >
+        {{ t("transcript.jumpToLatest") }} ↓
+      </button>
       <article
         v-for="entry in entries"
         :key="entry.id"

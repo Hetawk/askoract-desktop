@@ -1,4 +1,5 @@
 mod conversation_store;
+mod report_export;
 mod voice;
 #[cfg(windows)]
 mod windows_media;
@@ -42,6 +43,7 @@ pub fn run() {
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
+            report_export::save_session_report,
             voice::get_spark_voice_models,
             voice::set_speech_input_preferences,
             voice::synthesize_spark_speech,

@@ -197,6 +197,7 @@ export const en = {
     },
   },
   transcript: {
+    jumpToLatest: "Jump to latest",
     title: "Live transcript",
     empty: "Say “{phrase}”, then speak your turn.",
     emptyDirect: "Press Talk, then speak your turn.",
@@ -230,6 +231,85 @@ export const en = {
     draftLabel: "Editable transcript draft",
     draftPlaceholder: "Your turn appears here. Edit if needed, then Retry response.",
     clearTurn: "Clear turn",
+  },
+  nav: {
+    label: "Main navigation",
+    conversation: "Conversation",
+    sessions: "Sessions",
+    help: "Help",
+    collapse: "Collapse sidebar",
+    expand: "Expand sidebar",
+  },
+  sessions: {
+    title: "Sessions",
+    subtitle: "Every conversation saved on this computer. Nothing here is uploaded.",
+    search: "Search sessions",
+    searchPlaceholder: "Words that were said or recommended",
+    listLabel: "Saved sessions",
+    turnCount: "1 turn | {n} turns",
+    empty:
+      "No sessions yet. Finish a turn in Conversation and it is saved here automatically.",
+    noMatch: "No session contains those words.",
+  },
+  report: {
+    heading: "Session report",
+    notice:
+      "Recommend-only research prototype. This is a record of what was said and what AskOrAct recommended. It is not a diagnosis; a clinician decides.",
+    started: "Started",
+    ended: "Ended",
+    turns: "Turns",
+    models: "Models",
+    said: "Said",
+    recommended: "AskOrAct recommended",
+    save: "Save report",
+    print: "Print",
+    exportJson: "Export JSON",
+    exportHint:
+      "Save writes a page you can open or print. Print also offers Save as PDF. Files stay on this computer.",
+    savedTo: "Saved: {path}",
+    saveFailed: "The report could not be saved. Check the Downloads folder and try again.",
+  },
+  tour: {
+    count: "Step {current} of {total}",
+    next: "Next",
+    back: "Back",
+    skip: "Skip tour",
+    done: "Finish",
+    close: "Close tour",
+    steps: {
+      welcome: {
+        title: "Welcome to AskOrAct",
+        body: "AskOrAct listens to a turn and answers with a recommendation: ask, recommend, abstain or escalate. It never diagnoses and never acts on its own.",
+      },
+      talk: {
+        title: "Talk or type",
+        body: "Say “Hey Acuract” and speak, or press Talk. You can also type in the Transcript draft box and press Send. The reply appears in the transcript and can be read aloud.",
+      },
+      camera: {
+        title: "Use the camera",
+        body: "Press Capture picture under the live camera. Choose Use picture to attach it to the conversation. It stays on this computer unless you ask the vision model about it.",
+      },
+      sessions: {
+        title: "Find past sessions",
+        body: "Open Sessions in the sidebar to search every saved conversation. Open one to Save, Print or Export its report.",
+      },
+      language: {
+        title: "English and 中文",
+        body: "Switch language at the top right. The screen, speech recognition and the reading voice follow your choice.",
+      },
+      safety: {
+        title: "Stay safe",
+        body: "Use synthetic, non-sensitive text only in this research version. You can replay this tour any time from Help.",
+      },
+    },
+  },
+  help: {
+    title: "Help",
+    tourTitle: "Guided tour",
+    tourBody: "A short walk through talking, the camera, sessions and language.",
+    replayTour: "Replay the tour",
+    safety:
+      "AskOrAct is a research prototype. It recommends only and is not clinical decision support.",
   },
   picture: {
     title: "Captured picture",

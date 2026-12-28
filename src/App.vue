@@ -5,6 +5,18 @@ import { useI18n } from "vue-i18n";
 import type { DownloadEvent, Update } from "@tauri-apps/plugin-updater";
 import AdvancedSettingsSheet from "./components/AdvancedSettingsSheet.vue";
 import BusyStatusStrip from "./components/BusyStatusStrip.vue";
+import AppTour from "./components/AppTour.vue";
+import HelpView from "./components/HelpView.vue";
+import SessionsView from "./components/sessions/SessionsView.vue";
+import SidebarNav from "./components/shell/SidebarNav.vue";
+import {
+  hasSeenTour,
+  markTourSeen,
+  persistSidebarCollapsed,
+  readSidebarCollapsed,
+  type AppView,
+} from "./services/shellPrefs";
+import { groupTurnsIntoSessions } from "./services/sessions";
 import CapturedPicturePanel from "./components/CapturedPicturePanel.vue";
 import { usePictureCapture } from "./composables/usePictureCapture";
 import FeedbackErrorNotice from "./components/FeedbackErrorNotice.vue";
@@ -12,7 +24,6 @@ import SparkStatusNotice from "./components/SparkStatusNotice.vue";
 import CameraPanel, { type CameraDiagnosticsEvent } from "./components/CameraPanel.vue";
 import CaseIntakePanel from "./components/CaseIntakePanel.vue";
 import ClinicalToolsPanel from "./components/ClinicalToolsPanel.vue";
-import HowToUseGuide from "./components/HowToUseGuide.vue";
 import KioskFlow from "./components/KioskFlow.vue";
 import { readSurfaceMode, switchSurfaceMode } from "./services/surfaceMode";
 import TopBar from "./components/TopBar.vue";
@@ -206,6 +217,24 @@ const autoSpeakEnabled = ref(readStoredAutoSpeak());
 const bargeInEnabled = ref(readStoredBargeIn());
 const speechLanguage = ref<SpeechLanguage>(readStoredSpeechLanguage());
 const chatModel = ref<ChatModel>(readStoredChatModel());
+const appView = ref<AppView>("conversation");
+const sidebarCollapsed = ref(readSidebarCollapsed());
+// First run shows the tour once; unit tests drive the workspace directly.
+const tourOpen = ref(import.meta.env.MODE !== "test" && !hasSeenTour());
+const sessionCount = computed(
+  () => groupTurnsIntoSessions(conversationHistory.value).length,
+);
+
+function setSidebarCollapsed(collapsed: boolean) {
+  sidebarCollapsed.value = collapsed;
+  persistSidebarCollapsed(collapsed);
+}
+
+function closeTour() {
+  tourOpen.value = false;
+  markTourSeen();
+}
+
 const picture = usePictureCapture(() => (locale.value === "zh-CN" ? "zh-CN" : "en"));
 const modelStatus = ref<ModelStatus | null>(null);
 const modelStatusChecking = ref(false);
@@ -1942,14 +1971,32 @@ function stopSpeaking(opts: { resumeWake?: boolean } = {}) {
 <template>
   <KioskFlow v-if="kioskMode" />
   <div v-else class="flex h-dvh min-h-0 flex-col overflow-hidden bg-slate-50 text-slate-900">
-    <TopBar
-      :api-status="apiStatus"
-      @check-connection="refreshApiStatus"
+    <TopBar :api-status="apiStatus" @check-connection="refreshApiStatus" />
+
+    <div class="flex min-h-0 min-w-0 flex-1">
+    <SidebarNav
+      :view="appView"
+      :collapsed="sidebarCollapsed"
+      :session-count="sessionCount"
+      @update:view="appView = $event"
+      @update:collapsed="setSidebarCollapsed"
       @open-kiosk="switchSurfaceMode('kiosk')"
     />
-
+    <div
+      v-if="appView === 'sessions'"
+      class="flex min-h-0 min-w-0 flex-1 flex-col p-3 sm:p-4 lg:p-6"
+    >
+      <SessionsView :turns="conversationHistory" />
+    </div>
+    <div
+      v-else-if="appView === 'help'"
+      class="flex min-h-0 min-w-0 flex-1 flex-col p-3 sm:p-4 lg:p-6"
+    >
+      <HelpView @replay-tour="tourOpen = true" />
+    </div>
     <main
-      class="mx-auto flex min-h-0 w-full min-w-0 max-w-[92rem] flex-1 flex-col gap-1.5 overflow-hidden px-3 py-1.5 sm:gap-2.5 sm:px-5 sm:py-2.5 lg:gap-3 lg:px-8 lg:py-3 short:gap-1 short:py-1"
+      v-show="appView === 'conversation'"
+      class="flex min-h-0 w-full min-w-0 flex-1 flex-col gap-1.5 overflow-hidden px-3 py-1.5 sm:gap-2.5 sm:px-5 sm:py-2.5 lg:gap-3 lg:px-6 lg:py-3 short:gap-1 short:py-1"
       data-testid="app-main"
     >
       <UpdateNotice
@@ -2121,7 +2168,6 @@ function stopSpeaking(opts: { resumeWake?: boolean } = {}) {
             @update:system-speech-voice="setSystemSpeechVoice"
           />
 
-          <HowToUseGuide class="shrink-0" />
         </aside>
       </div>
 
@@ -2132,5 +2178,7 @@ function stopSpeaking(opts: { resumeWake?: boolean } = {}) {
         {{ t("app.footer") }}
       </footer>
     </main>
+    </div>
+    <AppTour :open="tourOpen" @close="closeTour" />
   </div>
 </template>

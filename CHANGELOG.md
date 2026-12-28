@@ -28,6 +28,14 @@ language.
   picture shows in the transcript with Use picture / Retake, stays in memory
   only, and can be sent to our own vision model for a plain description when
   one is running. Otherwise the app says "No vision model is running".
+- **New frame.** A fixed top bar and a sidebar that collapses (Conversation,
+  Sessions, Help, Patient kiosk). The app uses the full window width.
+- **Sessions and reports.** Saved turns are grouped into sessions with search.
+  Each session has a report with Save, Print and Export JSON. Files stay on
+  this computer in `Downloads/AskOrAct/`.
+- **Guided tour.** Opens on first start; replay it from Help.
+- **Calmer transcript.** It stops following new text when you scroll up and
+  offers Jump to latest.
 - **One command to run.** `npm run acuract` (or double-click `Acuract.command`,
   `Acuract.bat`, `Acuract.sh`) installs missing local dependencies, opens the
   tunnel, starts the API and the window, and stops them on exit.

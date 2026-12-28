@@ -293,7 +293,7 @@ describe("live voice feedback", () => {
     expect(wrapper.find('#feedback-tab').exists()).toBe(false);
     expect(wrapper.find('#review-tab').exists()).toBe(false);
     expect(wrapper.find('#workflow-tab').exists()).toBe(false);
-    expect(wrapper.find('[data-testid="how-to-use"]').exists()).toBe(true);
+    expect(wrapper.find('[data-testid="nav-help"]').exists()).toBe(true);
     expect(wrapper.get('[data-testid="voice-state-line"]').text()).toBe("Waiting for “Hey Acuract”");
     expect(wrapper.get('[data-testid="voice-wake-hint"]').text()).toContain("Talk");
 
