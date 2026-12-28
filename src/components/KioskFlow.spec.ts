@@ -88,6 +88,18 @@ describe("patient kiosk guided flow", () => {
     expect(wrapper.text()).not.toMatch(/Continue|Back|Take a photo/);
   });
 
+  it("shows at once that the staff exit worked, then switches", async () => {
+    vi.useFakeTimers();
+    const wrapper = mountWithI18n(KioskFlow);
+    wrapper.findComponent({ name: "KioskStaffExit" }).vm.$emit("exit");
+    await wrapper.vm.$nextTick();
+    expect(wrapper.get(id("kiosk-leaving")).text()).toContain("Opening the staff workspace");
+    expect(surface.switchSurfaceMode).not.toHaveBeenCalled();
+    vi.advanceTimersByTime(100);
+    expect(surface.switchSurfaceMode).toHaveBeenCalledWith("workspace");
+    vi.useRealTimers();
+  });
+
   it("shows help in the corner and keeps the staff exit", async () => {
     const wrapper = mountWithI18n(KioskFlow);
     await wrapper.get(id("corner-help")).trigger("click");

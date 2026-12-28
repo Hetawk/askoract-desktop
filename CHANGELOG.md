@@ -30,6 +30,9 @@ language.
   one is running. Otherwise the app says "No vision model is running".
 - **New frame.** A fixed top bar and a sidebar that collapses (Conversation,
   Sessions, Help, Patient kiosk). The app uses the full window width.
+- **Staff exit that answers.** A tap on **‹ Staff** now shows a clear
+  instruction at once; holding shows a filling ring and "Keep holding…"; and
+  leaving shows "Opening the staff workspace…" instead of a blank page.
 - **Patient kiosk rebuilt.** One question per screen with a step count, large
   card choices, the same Back / Continue bar on every step, a Speak button
   beside the answer box, a review screen with Edit per answer, and a closing

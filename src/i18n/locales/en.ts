@@ -340,7 +340,9 @@ export const en = {
   kioskExit: {
     label: "Staff",
     holdAria: "Staff exit: press and hold, or tap five times, to leave the patient kiosk",
-    holdHint: "Staff only: press and hold for two seconds, or tap five times quickly, to leave the kiosk.",
+    holdHint: "Staff: hold this button for 2 seconds to open the staff workspace. Or tap it 5 times quickly.",
+    keepHolding: "Keep holding…",
+    leaving: "Opening the staff workspace…",
   },
   kioskHelp: {
     body: "Answer one question at a time. Press a large card to choose, or type or speak where there is a box. Back and Continue are always at the bottom. Nothing is sent from this screen; a member of staff will help you at the desk.",

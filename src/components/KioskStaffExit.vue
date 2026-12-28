@@ -22,6 +22,16 @@ const TAPS_TO_EXIT = 5;
 const TAP_WINDOW_MS = 3000;
 let taps: number[] = [];
 
+let hintTimer: ReturnType<typeof setTimeout> | undefined;
+/** The hint answers a plain tap at once, then gets out of the way. */
+function showHint() {
+  hint.value = true;
+  if (hintTimer !== undefined) clearTimeout(hintTimer);
+  hintTimer = setTimeout(() => {
+    hint.value = false;
+  }, 6000);
+}
+
 function cancel() {
   holding.value = false;
   if (timer !== undefined) {
@@ -44,7 +54,7 @@ function start() {
     return;
   }
   holding.value = true;
-  hint.value = true;
+  showHint();
   timer = setTimeout(() => {
     cancel();
     emit("exit");
@@ -57,13 +67,14 @@ function onKeydown(event: KeyboardEvent) {
     emit("exit");
   } else {
     // Escape never leaves a locked kiosk by itself; it shows how staff exit.
-    hint.value = true;
+    showHint();
   }
 }
 onMounted(() => window.addEventListener("keydown", onKeydown));
 onBeforeUnmount(() => {
   window.removeEventListener("keydown", onKeydown);
   cancel();
+  if (hintTimer !== undefined) clearTimeout(hintTimer);
 });
 </script>
 
@@ -71,7 +82,8 @@ onBeforeUnmount(() => {
   <div class="relative flex shrink-0 items-center">
     <button
       type="button"
-      class="relative min-h-12 overflow-hidden rounded-md border border-slate-300 bg-white px-3 text-sm font-bold text-slate-700 hover:bg-slate-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-cyan-800"
+      class="relative flex min-h-12 items-center gap-2 overflow-hidden rounded-md border bg-white px-3 text-sm font-bold focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-cyan-800"
+      :class="holding ? 'border-cyan-800 text-cyan-900' : 'border-slate-300 text-slate-700 hover:bg-slate-50'"
       :aria-label="holdMs > 0 ? t('kioskExit.holdAria') : t('kioskExit.label')"
       data-testid="kiosk-exit"
       @pointerdown="start"
@@ -86,11 +98,26 @@ onBeforeUnmount(() => {
         :style="{ animationDuration: `${holdMs}ms` }"
         aria-hidden="true"
       />
-      <span class="relative">‹ {{ t("kioskExit.label") }}</span>
+      <svg v-if="holding" class="relative h-6 w-6 -rotate-90" viewBox="0 0 24 24" aria-hidden="true" data-testid="kiosk-exit-ring">
+        <circle cx="12" cy="12" r="9" fill="none" stroke="currentColor" stroke-opacity="0.2" stroke-width="3" />
+        <circle
+          class="kiosk-exit-ring"
+          cx="12"
+          cy="12"
+          r="9"
+          fill="none"
+          stroke="currentColor"
+          stroke-width="3"
+          stroke-linecap="round"
+          stroke-dasharray="56.5"
+          :style="{ animationDuration: `${holdMs}ms` }"
+        />
+      </svg>
+      <span class="relative">{{ holding ? t("kioskExit.keepHolding") : `‹ ${t("kioskExit.label")}` }}</span>
     </button>
     <p
-      v-if="hint && holdMs > 0"
-      class="absolute left-0 top-full z-10 mt-1 w-56 rounded-md bg-slate-900 px-2.5 py-1.5 text-xs font-medium text-white"
+      v-if="hint && holdMs > 0 && !holding"
+      class="absolute left-0 top-full z-20 mt-2 w-80 rounded-xl border-2 border-cyan-800 bg-white px-4 py-3 text-base font-semibold leading-6 text-slate-900 shadow-lg"
       role="status"
       data-testid="kiosk-exit-hint"
     >
@@ -102,6 +129,17 @@ onBeforeUnmount(() => {
 <style scoped>
 .kiosk-exit-fill {
   animation: kiosk-exit-fill linear forwards;
+}
+.kiosk-exit-ring {
+  animation: kiosk-exit-ring linear forwards;
+}
+@keyframes kiosk-exit-ring {
+  from {
+    stroke-dashoffset: 56.5;
+  }
+  to {
+    stroke-dashoffset: 0;
+  }
 }
 @keyframes kiosk-exit-fill {
   from {
@@ -116,6 +154,9 @@ onBeforeUnmount(() => {
     animation: none;
     width: 100%;
     opacity: 0.6;
+  }
+  .kiosk-exit-ring {
+    animation: none;
   }
 }
 </style>

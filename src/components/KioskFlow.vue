@@ -19,6 +19,7 @@ import KioskPhotoDialog from "./kiosk/KioskPhotoDialog.vue";
 import KioskReview from "./kiosk/KioskReview.vue";
 import KioskVoiceField from "./kiosk/KioskVoiceField.vue";
 import CornerControls from "./shell/CornerControls.vue";
+import SpinnerLabel from "./ui/SpinnerLabel.vue";
 
 /**
  * Patient kiosk: one question per screen, the same Back / Continue bar on
@@ -83,6 +84,14 @@ function onFile(event: Event) {
   if (file) setDocument("upload", file.name);
 }
 
+/** Show at once that the exit worked; the switch itself happens right after. */
+const leaving = ref(false);
+function leaveKiosk() {
+  if (leaving.value) return;
+  leaving.value = true;
+  setTimeout(() => switchSurfaceMode("workspace"), 60);
+}
+
 function startOver() {
   answers.value = emptyAnswers();
   photoPreview.value = "";
@@ -117,7 +126,7 @@ const BAR_BUTTON =
   <div class="flex h-dvh flex-col bg-slate-50 text-slate-900" data-testid="kiosk">
     <header class="flex shrink-0 flex-wrap items-center gap-4 px-6 pt-5">
       <div class="flex items-center gap-2" data-testid="kiosk-corner">
-        <KioskStaffExit @exit="switchSurfaceMode('workspace')" />
+        <KioskStaffExit @exit="leaveKiosk" />
         <CornerControls size="kiosk" :locale="locale" @set-locale="setLocale" @help="helpOpen = !helpOpen" />
       </div>
       <p
@@ -203,6 +212,13 @@ const BAR_BUTTON =
       </p>
     </footer>
 
+    <div
+      v-if="leaving"
+      class="fixed inset-0 z-50 flex items-center justify-center bg-white text-2xl font-bold text-slate-800"
+      data-testid="kiosk-leaving"
+    >
+      <SpinnerLabel :label="t('kioskExit.leaving')" />
+    </div>
     <KioskPhotoDialog :open="photoOpen" @close="photoOpen = false" @captured="onPhoto" />
   </div>
 </template>

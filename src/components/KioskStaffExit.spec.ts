@@ -31,9 +31,13 @@ describe("kiosk staff exit", () => {
     await button.trigger("pointerup");
     vi.advanceTimersByTime(2000);
     expect(wrapper.emitted("exit")).toBeUndefined();
-    expect(wrapper.get('[data-testid="kiosk-exit-hint"]').text()).toContain("press and hold");
+    // A plain tap is never silent: the hint appears at once and says what to do.
+    expect(wrapper.get('[data-testid="kiosk-exit-hint"]').text()).toContain("hold this button for 2 seconds");
 
     await button.trigger("pointerdown");
+    // While holding, the button itself shows progress and says to keep holding.
+    expect(wrapper.find('[data-testid="kiosk-exit-ring"]').exists()).toBe(true);
+    expect(button.text()).toContain("Keep holding");
     vi.advanceTimersByTime(1500);
     expect(wrapper.emitted("exit")).toHaveLength(1);
     wrapper.unmount();
