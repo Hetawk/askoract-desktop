@@ -266,7 +266,7 @@ export const en = {
     },
     errors: {
       denied:
-        "Camera permission was denied. Allow AskOrAct Desktop in System Settings, then retry.",
+        "Camera is blocked. On Mac: System Settings > Privacy & Security > Camera > switch on “AskOrAct Desktop”, then reopen the app. On Windows: Settings > Privacy & security > Camera. If the app is not in the list, start it with ./commands (not --hot).",
       notFound: "No camera was found on this workstation.",
       inUse:
         "Camera is in use by another app or preview tab. Close it (or check Camera settings), then retry.",
@@ -278,7 +278,7 @@ export const en = {
       generic: "Camera preview failed. Check device connection and permissions.",
     },
     shortErrors: {
-      denied: "Camera blocked — allow in Settings, then retry.",
+      denied: "Camera blocked — Settings > Privacy & Security > Camera > switch on “AskOrAct Desktop”, then reopen.",
       notFound: "No camera found — connect camera and retry.",
       inUse: "Camera in use by another app or browser tab — close it, then retry.",
       overconstrained: "Camera format unsupported — retry.",
@@ -339,7 +339,7 @@ export const en = {
   },
   errors: {
     micDenied:
-      "Microphone permission was denied. Allow AskOrAct Desktop in System Settings.",
+      "Microphone is blocked. On Mac: System Settings > Privacy & Security > Microphone > switch on “AskOrAct Desktop”, then reopen the app. On Windows: Settings > Privacy & security > Microphone.",
     modelMissing: "The verified local Whisper model is not installed.",
     transcriptionOverloaded:
       "Listening stopped because audio queued faster than local transcription could process.",

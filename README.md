@@ -34,6 +34,14 @@ What it does, in order:
 4. Reports whether a Spark model is answering.
 5. Opens the desktop window (the first build takes a few minutes).
 
+**Camera and microphone on Mac.** The launcher builds and opens a real app
+bundle, so macOS asks once under the name "AskOrAct Desktop". Click **Allow**.
+To change it later: System Settings > Privacy & Security > Camera (and
+Microphone) > switch on "AskOrAct Desktop", then reopen the app. The bundle is
+signed for this Mac only, so macOS may ask again after the app is rebuilt.
+Developers who want hot reload can run `./commands --hot`; that window has no
+identity of its own and macOS files its permissions under the terminal app.
+
 Close the window or press Ctrl+C and it stops what it started: the API and the
 tunnel. An API that was already running is reused and left alone.
 

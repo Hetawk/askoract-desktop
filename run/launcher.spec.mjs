@@ -3,6 +3,7 @@
 import path from "node:path";
 import { describe, expect, it, vi } from "vitest";
 import { ensureNodeModules, ensurePythonApi, nodeModulesMissing } from "./bootstrap.mjs";
+import { buildMacApp, macAppBuildSteps, macAppPath, useMacAppBundle } from "./macApp.mjs";
 import { formatSparkReport, reachableModels, waitForSpark } from "./spark.mjs";
 
 const rootDir = path.join("/tmp", "desktop");
@@ -126,5 +127,39 @@ describe("launcher Spark report", () => {
     const down = vi.fn().mockResolvedValue(status(false));
     await waitForSpark({ fetchStatus: down, attempts: 3, sleep });
     expect(down).toHaveBeenCalledTimes(3);
+  });
+});
+
+describe("macOS app bundle launch", () => {
+  const target = path.join("/tmp", "desktop", "src-tauri", "target", "dev");
+
+  it("uses the bundle only on macOS native launches without --hot", () => {
+    const base = { args: [], frontend: "tauri" };
+    expect(useMacAppBundle({ ...base, platform: "darwin" })).toBe(true);
+    expect(useMacAppBundle({ ...base, platform: "darwin", args: ["--hot"] })).toBe(false);
+    expect(useMacAppBundle({ ...base, platform: "win32" })).toBe(false);
+    expect(useMacAppBundle({ ...base, platform: "linux" })).toBe(false);
+    expect(useMacAppBundle({ platform: "darwin", args: [], frontend: "vite" })).toBe(false);
+  });
+
+  it("builds a debug bundle without updater artifacts, then signs it locally", () => {
+    const [build, sign] = macAppBuildSteps(target);
+    expect(build.args).toContain("--debug");
+    expect(build.args.join(" ")).toContain('"createUpdaterArtifacts":false');
+    expect(sign.command).toBe("codesign");
+    expect(sign.args).toEqual(["--force", "--deep", "--sign", "-", macAppPath(target)]);
+    expect(macAppPath(target).endsWith("AskOrAct Desktop.app")).toBe(true);
+  });
+
+  it("stops at the first failing step and reports no bundle", async () => {
+    const run = vi.fn().mockResolvedValueOnce(1);
+    expect(
+      await buildMacApp({ rootDir, cargoTargetDir: target, run, log: () => {} }),
+    ).toBeNull();
+    expect(run).toHaveBeenCalledTimes(1);
+    const ok = vi.fn().mockResolvedValue(0);
+    expect(
+      await buildMacApp({ rootDir, cargoTargetDir: target, run: ok, log: () => {} }),
+    ).toBe(macAppPath(target));
   });
 });

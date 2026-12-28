@@ -30,6 +30,13 @@ import {
 } from "./doctor.mjs";
 import { ensureNodeModules, ensurePythonApi } from "./bootstrap.mjs";
 import { formatSparkReport, waitForSpark } from "./spark.mjs";
+import {
+  buildMacApp,
+  openMacApp,
+  printMacPermissionTip,
+  quitMacApp,
+  useMacAppBundle,
+} from "./macApp.mjs";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const argv = process.argv.slice(2);
@@ -47,6 +54,9 @@ let backendChild = null;
 /** @type {import('node:child_process').ChildProcess | null} */
 let frontendChild = null;
 let cleaningUp = false;
+/** Path of the macOS app bundle this launcher opened, if any. */
+/** @type {string | null} */
+let openedMacApp = null;
 /** @type {string | null} */
 let tempTauriConfigPath = null;
 
@@ -67,6 +77,8 @@ Usage (same on Windows, macOS, and Linux):
 
 Dev flags:
   --tauri                    Force native Tauri window (fails with doctor report if prerequisites are missing)
+  --hot                      Developers: hot-reload dev window (tauri dev). On macOS the default is a
+                             real app bundle, so camera/microphone are asked under "AskOrAct Desktop"
   --web, --vite              Force browser Vite UI at http://127.0.0.1:1420 (API on :8765)
   --doctor                   Alias for ./commands doctor
   --setup                    Alias for ./commands setup (combine with --yes to confirm installs)
@@ -307,6 +319,10 @@ function removeTempTauriConfig() {
 function cleanup() {
   if (cleaningUp) return;
   cleaningUp = true;
+  if (openedMacApp) {
+    quitMacApp(openedMacApp);
+    openedMacApp = null;
+  }
   stopOwnedFrontend();
   stopOwnedBackend();
   removeTempTauriConfig();
@@ -495,7 +511,24 @@ async function runDev(args) {
     const portState = await inspectVitePort();
     printCameraOwnershipTip(decision.frontend);
 
-    if (decision.frontend === "tauri") {
+    if (useMacAppBundle({ args, frontend: decision.frontend })) {
+      const appPath = await buildMacApp({
+        rootDir: root,
+        cargoTargetDir: cargoTargetDev,
+        env: { ...process.env, ...tauriEnv },
+      });
+      if (!appPath) {
+        console.error(
+          "The app bundle could not be built. Read the lines above, or try the hot-reload window: ./commands --hot",
+        );
+        process.exit(1);
+      }
+      printMacPermissionTip();
+      console.log("Opening AskOrAct Desktop. Quit the app (Cmd+Q) to stop everything.");
+      openedMacApp = appPath;
+      exitCode = await openMacApp(appPath);
+      openedMacApp = null;
+    } else if (decision.frontend === "tauri") {
       if (portState === "occupied") {
         console.error(
           `Port ${VITE_PORT} is already in use by another process (strictPort=true). Free port ${VITE_PORT} and retry.`,

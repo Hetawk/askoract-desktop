@@ -266,7 +266,7 @@ export const zhCN: MessageSchema = {
     },
     errors: {
       denied:
-        "摄像头权限被拒绝。请在系统设置中允许 AskOrAct 桌面版，然后重试。",
+        "摄像头被阻止。Mac：系统设置 > 隐私与安全性 > 摄像头 > 打开“AskOrAct Desktop”，然后重新打开应用。Windows：设置 > 隐私和安全性 > 摄像头。如果列表中没有该应用，请用 ./commands 启动（不要加 --hot）。",
       notFound: "本工作站未找到摄像头。",
       inUse:
         "摄像头正被其他应用或预览标签页占用。关闭它（或查看摄像头设置）后重试。",
@@ -277,7 +277,7 @@ export const zhCN: MessageSchema = {
       generic: "摄像头预览失败。请检查设备连接与权限。",
     },
     shortErrors: {
-      denied: "摄像头权限被阻止 — 请在设置中允许后重试。",
+      denied: "摄像头被阻止 — 系统设置 > 隐私与安全性 > 摄像头 > 打开“AskOrAct Desktop”，然后重新打开。",
       notFound: "未找到摄像头 — 请连接设备后重试。",
       inUse: "摄像头正被其他应用或浏览器标签页占用 — 关闭后重试。",
       overconstrained: "摄像头格式不支持 — 请重试。",
@@ -334,7 +334,8 @@ export const zhCN: MessageSchema = {
     tooShort: "需要至少 {words} 个词（约 {chars} 个字符）的清晰语音后才能回复。",
   },
   errors: {
-    micDenied: "麦克风权限被拒绝。请在系统设置中允许 AskOrAct 桌面版。",
+    micDenied:
+      "麦克风被阻止。Mac：系统设置 > 隐私与安全性 > 麦克风 > 打开“AskOrAct Desktop”，然后重新打开应用。Windows：设置 > 隐私和安全性 > 麦克风。",
     modelMissing: "已验证的本地 Whisper 模型尚未安装。",
     transcriptionOverloaded: "音频排队快于本地转写处理速度，聆听已停止。",
     voiceStopped: "语音采集已停止。请检查麦克风权限与本地模型设置。",

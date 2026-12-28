@@ -13,6 +13,10 @@ language.
 - **Clear Spark status.** When the selected Spark model does not answer, the
   app shows a notice with a Check again button, and offers the other Spark
   model if that one is up.
+- **Camera and microphone on Mac.** The launcher opens a real app bundle, so
+  macOS asks under the name "AskOrAct Desktop" and lists it in Privacy &
+  Security. The blocked-camera and blocked-microphone messages now name the
+  exact setting to switch on.
 - **One command to run.** `npm run acuract` (or double-click `Acuract.command`,
   `Acuract.bat`, `Acuract.sh`) installs missing local dependencies, opens the
   tunnel, starts the API and the window, and stops them on exit.
