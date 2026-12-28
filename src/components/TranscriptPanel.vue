@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, nextTick, ref, watch } from "vue";
 import { useI18n } from "vue-i18n";
+import SpinnerLabel from "./ui/SpinnerLabel.vue";
 import type { ConversationTurn } from "../services/conversationTurns";
 import type { AgentUiStatus } from "../types/agentStatus";
 import type { TranscriptEntry, VoiceMode, VoiceSessionState } from "../types/voice";
@@ -315,12 +316,10 @@ const statusTone = computed(() => {
         {{ t("transcript.processingSpeech") }}
       </p>
       <p
-        v-if="feedbackLoading"
+        v-if="feedbackLoading && !feedback"
         class="m-0 rounded-lg border border-cyan-200 bg-cyan-50 px-3 py-2.5 text-sm font-medium leading-6 text-cyan-950"
-        role="status"
-        aria-live="polite"
       >
-        {{ t("transcript.thinkingLocked") }}
+        <SpinnerLabel :label="t('transcript.thinkingLocked')" />
       </p>
       <article
         v-if="feedback"

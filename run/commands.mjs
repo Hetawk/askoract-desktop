@@ -77,6 +77,7 @@ Usage (same on Windows, macOS, and Linux):
 
 Dev flags:
   --tauri                    Force native Tauri window (fails with doctor report if prerequisites are missing)
+  --rebuild                  macOS: rebuild the app bundle even when nothing changed
   --hot                      Developers: hot-reload dev window (tauri dev). On macOS the default is a
                              real app bundle, so camera/microphone are asked under "AskOrAct Desktop"
   --web, --vite              Force browser Vite UI at http://127.0.0.1:1420 (API on :8765)
@@ -494,9 +495,12 @@ async function runDev(args) {
     }
   }
 
-  for (const line of formatSparkReport(await waitForSpark())) {
-    console.log(line);
-  }
+  // Report Spark status when it is known, without holding up the window.
+  void waitForSpark().then((payload) => {
+    for (const line of formatSparkReport(payload)) {
+      console.log(line);
+    }
+  });
 
   const cargoTargetDev = path.join(root, "src-tauri", "target", "dev");
   const captureSurfaceEnv = buildCaptureSurfaceEnv(decision.frontend);
@@ -516,6 +520,7 @@ async function runDev(args) {
         rootDir: root,
         cargoTargetDir: cargoTargetDev,
         env: { ...process.env, ...tauriEnv },
+        force: args.includes("--rebuild"),
       });
       if (!appPath) {
         console.error(

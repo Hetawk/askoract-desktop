@@ -3,7 +3,16 @@
 import path from "node:path";
 import { describe, expect, it, vi } from "vitest";
 import { ensureNodeModules, ensurePythonApi, nodeModulesMissing } from "./bootstrap.mjs";
-import { buildMacApp, macAppBuildSteps, macAppPath, useMacAppBundle } from "./macApp.mjs";
+import fs from "node:fs";
+import os from "node:os";
+import {
+  buildFingerprint,
+  buildMacApp,
+  macAppBuildSteps,
+  macAppIsCurrent,
+  macAppPath,
+  useMacAppBundle,
+} from "./macApp.mjs";
 import { formatSparkReport, reachableModels, waitForSpark } from "./spark.mjs";
 
 const rootDir = path.join("/tmp", "desktop");
@@ -154,12 +163,45 @@ describe("macOS app bundle launch", () => {
   it("stops at the first failing step and reports no bundle", async () => {
     const run = vi.fn().mockResolvedValueOnce(1);
     expect(
-      await buildMacApp({ rootDir, cargoTargetDir: target, run, log: () => {} }),
+      await buildMacApp({ rootDir, cargoTargetDir: target, run, log: () => {}, isCurrent: () => false }),
     ).toBeNull();
     expect(run).toHaveBeenCalledTimes(1);
     const ok = vi.fn().mockResolvedValue(0);
     expect(
-      await buildMacApp({ rootDir, cargoTargetDir: target, run: ok, log: () => {} }),
+      await buildMacApp({
+        rootDir,
+        cargoTargetDir: target,
+        run: ok,
+        log: () => {},
+        isCurrent: () => false,
+        writeStamp: () => {},
+      }),
     ).toBe(macAppPath(target));
+  });
+
+  it("skips the build when the bundle matches the sources, unless forced", async () => {
+    const run = vi.fn().mockResolvedValue(0);
+    const log = vi.fn();
+    const base = { rootDir, cargoTargetDir: target, run, log, writeStamp: () => {} };
+    expect(await buildMacApp({ ...base, isCurrent: () => true })).toBe(macAppPath(target));
+    expect(run).not.toHaveBeenCalled();
+    expect(log.mock.calls[0][0]).toContain("up to date");
+    await buildMacApp({ ...base, isCurrent: () => true, force: true });
+    expect(run).toHaveBeenCalledTimes(2);
+  });
+
+  it("fingerprints sources by count and newest change", () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "askoract-fp-"));
+    try {
+      fs.mkdirSync(path.join(dir, "src"));
+      fs.writeFileSync(path.join(dir, "src", "a.ts"), "1");
+      const first = buildFingerprint(dir);
+      expect(first.startsWith("1:")).toBe(true);
+      fs.writeFileSync(path.join(dir, "src", "b.ts"), "2");
+      expect(buildFingerprint(dir)).not.toBe(first);
+      expect(macAppIsCurrent(dir, path.join(dir, "target"))).toBe(false);
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
   });
 });

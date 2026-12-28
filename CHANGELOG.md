@@ -30,6 +30,11 @@ language.
   one is running. Otherwise the app says "No vision model is running".
 - **New frame.** A fixed top bar and a sidebar that collapses (Conversation,
   Sessions, Help, Patient kiosk). The app uses the full window width.
+- **Faster, with clear waiting states.** Replies appear word by word as they
+  are written. The top bar shows whether the model and the database are
+  connected. The launcher opens in a few seconds when nothing changed
+  (`--rebuild` forces a build). Shared spinner, progress bar and skeleton
+  components replace ad hoc loading text.
 - **Better voice by default.** Speech output now uses the best voice that is
   available: Kokoro on the Spark when its voice service is running, otherwise
   the most natural system voice for the language. Novelty system voices are

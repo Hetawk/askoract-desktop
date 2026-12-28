@@ -234,6 +234,23 @@ export const zhCN: MessageSchema = {
     draftPlaceholder: "本轮内容会出现在这里。可按需编辑，然后「重试回复」。",
     clearTurn: "清除本轮",
   },
+  connections: {
+    model: {
+      ok: "模型就绪",
+      down: "无法连接模型",
+      off: "模型未启用",
+      unknown: "模型：检查中",
+    },
+    database: {
+      ok: "数据库已连接",
+      down: "无法连接数据库",
+      off: "数据库未配置",
+      unknown: "数据库：检查中",
+    },
+  },
+  loading: {
+    sessions: "正在加载已保存的会话",
+  },
   corner: {
     help: "帮助",
   },

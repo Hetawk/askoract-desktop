@@ -105,7 +105,9 @@ import {
   type WhisperModelPhase,
   type WhisperModelStatus,
 } from "./services/whisperModel";
-import { checkDemoApi, requestDemoFeedback } from "./services/feedback";
+import { checkDemoApi } from "./services/feedback";
+import { requestDemoFeedbackStreaming } from "./services/feedbackStream";
+import { fetchConnectionStatus, type ConnectionStatus } from "./services/connections";
 import {
   persistChatModel,
   persistSpeechInputModel,
@@ -221,6 +223,7 @@ const bargeInEnabled = ref(readStoredBargeIn());
 const speechLanguage = ref<SpeechLanguage>(readStoredSpeechLanguage());
 const chatModel = ref<ChatModel>(readStoredChatModel());
 const appView = ref<AppView>("conversation");
+const historyLoaded = ref(false);
 const sidebarCollapsed = ref(readSidebarCollapsed());
 // First run shows the tour once; unit tests drive the workspace directly.
 const tourOpen = ref(import.meta.env.MODE !== "test" && !hasSeenTour());
@@ -999,8 +1002,15 @@ async function refreshApiStatus() {
   const connected = await checkDemoApi();
   if (requestId === apiCheckRequestId) {
     apiStatus.value = connected ? "connected" : "disconnected";
+    // Independent checks run side by side, not one after another.
     void refreshChatModelStatus();
+    void refreshConnections();
   }
+}
+
+const connections = ref<ConnectionStatus | null>(null);
+async function refreshConnections() {
+  connections.value = await fetchConnectionStatus();
 }
 
 let chatModelStatusRequestId = 0;
@@ -1315,6 +1325,7 @@ onMounted(async () => {
   sparkVoiceCheckTimer = window.setInterval(() => {
     void refreshSparkVoiceModels();
     void refreshChatModelStatus();
+    void refreshConnections();
   }, 30_000);
   try {
     const storedTurns = await loadConversationTurns();
@@ -1331,6 +1342,8 @@ onMounted(async () => {
     }
   } catch {
     // History is best-effort; live capture continues without it.
+  } finally {
+    historyLoaded.value = true;
   }
   if (nativeApp) {
     void checkForAppUpdate();
@@ -1628,7 +1641,12 @@ async function requestFeedback(opts: { auto?: boolean } = {}) {
   validationMessage.value = "";
   disarmWake();
   try {
-    const result = await requestDemoFeedback(text, chatModel.value);
+    const result = await requestDemoFeedbackStreaming(text, chatModel.value, (soFar) => {
+      // Show the reply while it is written, unless a newer request replaced it.
+      if (requestId === feedbackRequestId) {
+        feedback.value = soFar;
+      }
+    });
     if (requestId !== feedbackRequestId) {
       return;
     }
@@ -1985,6 +2003,7 @@ function stopSpeaking(opts: { resumeWake?: boolean } = {}) {
   <div v-else class="flex h-dvh min-h-0 flex-col overflow-hidden bg-slate-50 text-slate-900">
     <TopBar
       :api-status="apiStatus"
+      :connections="apiStatus === 'connected' ? connections : null"
       @check-connection="refreshApiStatus"
       @help="tourOpen = true"
     />
@@ -2002,7 +2021,7 @@ function stopSpeaking(opts: { resumeWake?: boolean } = {}) {
       v-if="appView === 'sessions'"
       class="flex min-h-0 min-w-0 flex-1 flex-col p-3 sm:p-4 lg:p-6"
     >
-      <SessionsView :turns="conversationHistory" />
+      <SessionsView :turns="conversationHistory" :loading="!historyLoaded" />
     </div>
     <div
       v-else-if="appView === 'sources'"

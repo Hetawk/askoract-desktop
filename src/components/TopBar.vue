@@ -4,9 +4,12 @@ import { useI18n } from "vue-i18n";
 import mascot from "../assets/askoract-app-icon-master.png";
 import { persistLocale, type AppLocale } from "../i18n";
 import CornerControls from "./shell/CornerControls.vue";
+import ConnectionChips from "./ui/ConnectionChips.vue";
+import type { ConnectionStatus } from "../services/connections";
 
 defineProps<{
   apiStatus: "checking" | "connected" | "disconnected";
+  connections?: ConnectionStatus | null;
 }>();
 
 const emit = defineEmits<{
@@ -56,6 +59,7 @@ onUnmounted(() => {
       <CornerControls :locale="locale" @set-locale="setLocale" @help="emit('help')" />
     </div>
     <div class="flex max-w-full shrink-0 flex-wrap items-center justify-end gap-1.5 text-[0.7rem] sm:gap-2">
+      <ConnectionChips :status="connections ?? null" />
       <span
         class="inline-flex items-center gap-1.5 rounded-md border border-emerald-200 bg-emerald-50 px-2 py-1 font-semibold text-emerald-800"
         data-testid="local-first-badge"

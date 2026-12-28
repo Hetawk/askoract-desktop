@@ -35,7 +35,9 @@ What it does, in order:
    The database setting is read from the core repo's `.env`; a `DATABASE_URL`
    line in `desktop/.env` is ignored when the core has one.
 4. Reports whether a Spark model is answering.
-5. Opens the desktop window (the first build takes a few minutes).
+5. Opens the desktop window. The first build takes a few minutes; after that
+   it opens in a few seconds unless the code changed (`--rebuild` forces a
+   build).
 
 **Camera and microphone on Mac.** The launcher builds and opens a real app
 bundle, so macOS asks once under the name "AskOrAct Desktop". Click **Allow**.

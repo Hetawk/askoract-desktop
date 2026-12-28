@@ -42,6 +42,12 @@ vi.mock("./services/feedback", () => ({
   requestDemoFeedback: mocks.requestDemoFeedback,
 }));
 
+// The app streams replies; in these tests the stream resolves like the one-shot call.
+vi.mock("./services/feedbackStream", () => ({
+  requestDemoFeedbackStreaming: (transcript: string, model: string) =>
+    mocks.requestDemoFeedback(transcript, model),
+}));
+
 vi.mock("./services/voice", async () => {
   const actual = await vi.importActual<typeof import("./services/voice")>("./services/voice");
   return {

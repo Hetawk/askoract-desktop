@@ -3,9 +3,13 @@ import { computed, ref, watch } from "vue";
 import { useI18n } from "vue-i18n";
 import type { ConversationTurn } from "../../services/conversationTurns";
 import { groupTurnsIntoSessions, searchSessions } from "../../services/sessions";
+import SkeletonLines from "../ui/SkeletonLines.vue";
 import SessionReportCard from "./SessionReportCard.vue";
 
-const props = defineProps<{ turns: ConversationTurn[] }>();
+const props = withDefaults(
+  defineProps<{ turns: ConversationTurn[]; loading?: boolean }>(),
+  { loading: false },
+);
 const { t, locale } = useI18n();
 
 const query = ref("");
@@ -52,8 +56,15 @@ function when(timestamp: number): string {
       </label>
     </header>
 
+    <div
+      v-if="loading && sessions.length === 0"
+      class="max-w-xl rounded-xl border border-slate-200 bg-white p-4"
+      data-testid="sessions-loading"
+    >
+      <SkeletonLines :lines="4" :label="t('loading.sessions')" />
+    </div>
     <p
-      v-if="sessions.length === 0"
+      v-else-if="sessions.length === 0"
       class="m-auto max-w-md rounded-xl border border-dashed border-slate-300 bg-white p-6 text-center text-base leading-7 text-slate-600"
       data-testid="sessions-empty"
     >

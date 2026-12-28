@@ -234,6 +234,23 @@ export const en = {
     draftPlaceholder: "Your turn appears here. Edit if needed, then Retry response.",
     clearTurn: "Clear turn",
   },
+  connections: {
+    model: {
+      ok: "Model ready",
+      down: "Model not reachable",
+      off: "Model off",
+      unknown: "Model: checking",
+    },
+    database: {
+      ok: "Database connected",
+      down: "Database not reachable",
+      off: "Database not set up",
+      unknown: "Database: checking",
+    },
+  },
+  loading: {
+    sessions: "Loading saved sessions",
+  },
   corner: {
     help: "Help",
   },
