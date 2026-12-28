@@ -30,6 +30,11 @@ language.
   one is running. Otherwise the app says "No vision model is running".
 - **New frame.** A fixed top bar and a sidebar that collapses (Conversation,
   Sessions, Help, Patient kiosk). The app uses the full window width.
+- **Same controls in the same corner.** Language and Help sit at the top left
+  on every screen, the kiosk included. Sources moved into the sidebar.
+- **Kiosk exit for staff.** Press and hold **‹ Staff** at the top left for two
+  seconds to leave the patient kiosk. Staff links are gone from the patient
+  header.
 - **Sessions and reports.** Saved turns are grouped into sessions with search.
   Each session has a report with Save, Print and Export JSON. Files stay on
   this computer in `Downloads/AskOrAct/`.

@@ -232,8 +232,20 @@ export const en = {
     draftPlaceholder: "Your turn appears here. Edit if needed, then Retry response.",
     clearTurn: "Clear turn",
   },
+  corner: {
+    help: "Help",
+  },
+  kioskExit: {
+    label: "Staff",
+    holdAria: "Staff exit: press and hold to leave the patient kiosk",
+    holdHint: "Staff only: press and hold for two seconds to leave the kiosk.",
+  },
+  kioskHelp: {
+    body: "Choose how you are visiting, then follow the steps on screen. You can type or speak. Nothing is sent to a doctor from this demo; a staff member will help you at the desk.",
+  },
   nav: {
     label: "Main navigation",
+    sources: "Sources",
     conversation: "Conversation",
     sessions: "Sessions",
     help: "Help",

@@ -20,6 +20,7 @@ const ITEMS: Array<{ id: AppView; icon: string }> = [
   // Simple line icons (24 × 24 paths), drawn for this app.
   { id: "conversation", icon: "M4 5h16v10H9l-5 4z" },
   { id: "sessions", icon: "M5 4h14v16H5zM8 8h8M8 12h8M8 16h5" },
+  { id: "sources", icon: "M6 4h9l3 3v13H6zM14 4v4h4M9 12h6M9 16h6" },
   { id: "help", icon: "M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM9.5 9.5a2.5 2.5 0 1 1 3.5 2.3c-.7.3-1 .8-1 1.7M12 17h.01" },
 ];
 const KIOSK_ICON = "M7 3h10v18H7zM10 17h4";

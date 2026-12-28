@@ -232,8 +232,20 @@ export const zhCN: MessageSchema = {
     draftPlaceholder: "本轮内容会出现在这里。可按需编辑，然后「重试回复」。",
     clearTurn: "清除本轮",
   },
+  corner: {
+    help: "帮助",
+  },
+  kioskExit: {
+    label: "工作人员",
+    holdAria: "工作人员出口：长按可离开患者自助界面",
+    holdHint: "仅限工作人员：长按两秒可离开自助界面。",
+  },
+  kioskHelp: {
+    body: "请选择就诊方式，然后按屏幕提示操作。您可以输入或说话。本演示不会向医生发送任何内容，工作人员会在导诊台为您提供帮助。",
+  },
   nav: {
     label: "主导航",
+    sources: "证据来源",
     conversation: "对话",
     sessions: "会话记录",
     help: "帮助",

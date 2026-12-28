@@ -3,6 +3,7 @@ import { onMounted, onUnmounted, ref } from "vue";
 import { useI18n } from "vue-i18n";
 import mascot from "../assets/askoract-app-icon-master.png";
 import { persistLocale, type AppLocale } from "../i18n";
+import CornerControls from "./shell/CornerControls.vue";
 
 defineProps<{
   apiStatus: "checking" | "connected" | "disconnected";
@@ -10,6 +11,7 @@ defineProps<{
 
 const emit = defineEmits<{
   checkConnection: [];
+  help: [];
 }>();
 
 const { t, locale } = useI18n();
@@ -45,52 +47,15 @@ onUnmounted(() => {
     class="flex min-h-11 shrink-0 flex-wrap items-center justify-between gap-x-2 gap-y-1.5 border-b border-slate-200 bg-white px-3 py-1.5 sm:gap-x-3 sm:px-5 lg:px-8 short:min-h-10 short:py-1"
     data-testid="app-header"
   >
-    <div class="flex min-w-0 flex-1 items-center gap-2">
+    <div class="flex min-w-0 flex-1 items-center gap-3">
       <img class="h-7 w-7 shrink-0 rounded-md object-cover short:h-6 short:w-6" :src="mascot" alt="" />
       <span class="min-w-0 truncate text-sm font-bold tracking-tight text-slate-900">
         {{ t("app.name") }}
         <span class="font-medium text-slate-500">{{ t("app.desktop") }}</span>
       </span>
+      <CornerControls :locale="locale" @set-locale="setLocale" @help="emit('help')" />
     </div>
     <div class="flex max-w-full shrink-0 flex-wrap items-center justify-end gap-1.5 text-[0.7rem] sm:gap-2">
-      <div
-        class="inline-flex rounded-md border border-slate-200 bg-slate-50 p-0.5"
-        role="group"
-        :aria-label="t('lang.label')"
-        data-testid="language-switcher"
-      >
-        <button
-          type="button"
-          class="min-h-8 rounded px-2 font-bold transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-cyan-800"
-          :class="
-            locale === 'en'
-              ? 'bg-cyan-900 text-white'
-              : 'text-slate-600 hover:bg-white'
-          "
-          :aria-pressed="locale === 'en'"
-          :aria-label="t('lang.switchToEn')"
-          data-testid="locale-en"
-          @click="setLocale('en')"
-        >
-          {{ t("lang.en") }}
-        </button>
-        <button
-          type="button"
-          class="min-h-8 rounded px-2 font-bold transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-cyan-800"
-          :class="
-            locale === 'zh-CN'
-              ? 'bg-cyan-900 text-white'
-              : 'text-slate-600 hover:bg-white'
-          "
-          :aria-pressed="locale === 'zh-CN'"
-          :aria-label="t('lang.switchToZh')"
-          data-testid="locale-zh"
-          @click="setLocale('zh-CN')"
-        >
-          {{ t("lang.zh") }}
-        </button>
-      </div>
-
       <span
         class="inline-flex items-center gap-1.5 rounded-md border border-emerald-200 bg-emerald-50 px-2 py-1 font-semibold text-emerald-800"
         data-testid="local-first-badge"

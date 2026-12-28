@@ -13,13 +13,16 @@ import {
   requestIdentityVerification,
 } from "../services/identity";
 import { switchSurfaceMode } from "../services/surfaceMode";
+import KioskStaffExit from "./KioskStaffExit.vue";
+import CornerControls from "./shell/CornerControls.vue";
 import {
   fetchOnDutyRoster,
   requestTriageSuggestion,
   type OnDutyDepartment,
 } from "../services/referrals";
 
-const { locale: appLocale } = useI18n();
+const { locale: appLocale, t } = useI18n();
+const helpOpen = ref(false);
 const { locale, setLocale } = useKioskLocale();
 const kioskRoot = ref<HTMLElement | null>(null);
 useKioskDomTranslation(kioskRoot, locale);
@@ -30,10 +33,6 @@ watch(
   },
   { immediate: true },
 );
-
-function toggleLocale() {
-  setLocale(locale.value === "en" ? "zh-CN" : "en");
-}
 
 type Screen =
   | "start"
@@ -336,8 +335,17 @@ function resetExternal() {
 <template>
   <div ref="kioskRoot" class="min-h-dvh bg-slate-100 px-3 py-4 text-slate-900 sm:px-6 sm:py-8">
     <div class="mx-auto w-full max-w-[110rem]">
-      <header class="mb-4 flex items-center justify-between gap-3">
-        <div class="min-w-0">
+      <header class="mb-4 flex flex-wrap items-center gap-3">
+        <div class="flex shrink-0 items-center gap-2" data-testid="kiosk-corner">
+          <KioskStaffExit @exit="switchSurfaceMode('workspace')" />
+          <CornerControls
+            size="kiosk"
+            :locale="locale"
+            @set-locale="setLocale"
+            @help="helpOpen = !helpOpen"
+          />
+        </div>
+        <div class="min-w-0 flex-1">
           <p class="mb-0.5 text-xs font-bold uppercase tracking-[0.18em] text-cyan-800">
             AskOrAct 自助就诊
           </p>
@@ -345,41 +353,23 @@ function resetExternal() {
             请选择就诊方式
           </h1>
         </div>
-        <div class="flex shrink-0 items-center gap-2">
-          <button
-            type="button"
-            class="min-h-10 rounded-lg border border-cyan-700 bg-white px-3 text-sm font-bold text-cyan-900 hover:bg-cyan-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-cyan-800"
-            data-testid="kiosk-locale-toggle"
-            :aria-label="locale === 'en' ? '切换到中文' : 'Switch to English'"
-            @click="toggleLocale"
-          >
-            {{ locale === "en" ? "中文" : "EN" }}
-          </button>
-          <button
-            type="button"
-            class="min-h-10 rounded-lg border border-slate-300 bg-white px-3 text-sm font-bold text-slate-700 hover:bg-slate-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-cyan-800"
-            data-testid="kiosk-exit"
-            @click="switchSurfaceMode('workspace')"
-          >
-            返回工作台
-          </button>
-          <button
-            type="button"
-            class="min-h-10 rounded-lg border border-slate-300 bg-white px-3 text-sm font-bold text-slate-700 hover:bg-slate-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-cyan-800"
-            data-testid="kiosk-evidence"
-            @click="go('evidence')"
-          >
-            来源出处
-          </button>
-          <button
-            v-if="screen !== 'start' && screen !== 'evidence'"
-            type="button"
-            class="min-h-10 rounded-lg border border-slate-300 bg-white px-3 text-sm font-bold text-slate-700 hover:bg-slate-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-cyan-800"
-            @click="back"
-          >
-            返回
-          </button>
-        </div>
+        <button
+          v-if="screen !== 'start'"
+          type="button"
+          class="min-h-12 shrink-0 rounded-lg border border-slate-300 bg-white px-4 text-base font-bold text-slate-700 hover:bg-slate-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-cyan-800"
+          data-testid="kiosk-back"
+          @click="back"
+        >
+          返回
+        </button>
+        <p
+          v-if="helpOpen"
+          class="m-0 basis-full rounded-xl border border-cyan-200 bg-cyan-50 px-4 py-3 text-base leading-7 text-cyan-950"
+          role="status"
+          data-testid="kiosk-help"
+        >
+          {{ t("kioskHelp.body") }}
+        </p>
       </header>
 
       <p class="mb-4 rounded-xl border border-amber-200 bg-amber-50 px-3 py-2 text-xs leading-5 text-amber-900">

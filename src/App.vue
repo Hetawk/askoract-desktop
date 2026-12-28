@@ -6,6 +6,7 @@ import type { DownloadEvent, Update } from "@tauri-apps/plugin-updater";
 import AdvancedSettingsSheet from "./components/AdvancedSettingsSheet.vue";
 import BusyStatusStrip from "./components/BusyStatusStrip.vue";
 import AppTour from "./components/AppTour.vue";
+import EvidenceSourcesPanel from "./components/EvidenceSourcesPanel.vue";
 import HelpView from "./components/HelpView.vue";
 import SessionsView from "./components/sessions/SessionsView.vue";
 import SidebarNav from "./components/shell/SidebarNav.vue";
@@ -1971,7 +1972,11 @@ function stopSpeaking(opts: { resumeWake?: boolean } = {}) {
 <template>
   <KioskFlow v-if="kioskMode" />
   <div v-else class="flex h-dvh min-h-0 flex-col overflow-hidden bg-slate-50 text-slate-900">
-    <TopBar :api-status="apiStatus" @check-connection="refreshApiStatus" />
+    <TopBar
+      :api-status="apiStatus"
+      @check-connection="refreshApiStatus"
+      @help="tourOpen = true"
+    />
 
     <div class="flex min-h-0 min-w-0 flex-1">
     <SidebarNav
@@ -1987,6 +1992,13 @@ function stopSpeaking(opts: { resumeWake?: boolean } = {}) {
       class="flex min-h-0 min-w-0 flex-1 flex-col p-3 sm:p-4 lg:p-6"
     >
       <SessionsView :turns="conversationHistory" />
+    </div>
+    <div
+      v-else-if="appView === 'sources'"
+      class="flex min-h-0 min-w-0 flex-1 flex-col gap-3 overflow-y-auto p-3 sm:p-4 lg:p-6"
+      data-testid="sources-view"
+    >
+      <EvidenceSourcesPanel />
     </div>
     <div
       v-else-if="appView === 'help'"

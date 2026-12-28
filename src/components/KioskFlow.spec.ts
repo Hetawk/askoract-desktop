@@ -97,12 +97,16 @@ describe("KioskFlow", () => {
     expect(wrapper.text()).toContain("已选择：呼吸内科 · 演示医生 C");
   });
 
-  it("opens the evidence sources page from the header", async () => {
+  it("shows no staff links to the patient, only a guarded staff exit", async () => {
     const wrapper = mountWithI18n(KioskFlow);
-    await wrapper.get('[data-testid="kiosk-evidence"]').trigger("click");
-
-    expect(wrapper.find('[data-testid="kiosk-evidence-page"]').exists()).toBe(true);
-    expect(wrapper.text()).toContain("用药建议与辅助诊疗建议的来源");
+    expect(wrapper.find('[data-testid="kiosk-evidence"]').exists()).toBe(false);
+    expect(wrapper.text()).not.toContain("返回工作台");
+    expect(wrapper.text()).not.toContain("来源出处");
+    const corner = wrapper.get('[data-testid="kiosk-corner"]');
+    expect(corner.find('[data-testid="kiosk-exit"]').exists()).toBe(true);
+    expect(corner.find('[data-testid="language-switcher"]').exists()).toBe(true);
+    await corner.get('[data-testid="corner-help"]').trigger("click");
+    expect(wrapper.get('[data-testid="kiosk-help"]').text()).toContain("不会向医生发送");
   });
 
   it("routes a no-imaging external referral to the doctor", async () => {

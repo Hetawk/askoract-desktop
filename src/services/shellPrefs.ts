@@ -1,5 +1,5 @@
 /** Small remembered choices for the app frame. */
-export type AppView = "conversation" | "sessions" | "help";
+export type AppView = "conversation" | "sessions" | "sources" | "help";
 
 export const SIDEBAR_COLLAPSED_KEY = "askoract.desktop.sidebarCollapsed";
 export const TOUR_SEEN_KEY = "askoract.desktop.tourSeen.v1";

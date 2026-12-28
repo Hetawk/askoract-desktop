@@ -1,7 +1,6 @@
 <script setup lang="ts">
 import { computed, nextTick, ref, watch } from "vue";
 import { useI18n } from "vue-i18n";
-import EvidenceSourcesPanel from "./EvidenceSourcesPanel.vue";
 import type { ConversationTurn } from "../services/conversationTurns";
 import type { AgentUiStatus } from "../types/agentStatus";
 import type { TranscriptEntry, VoiceMode, VoiceSessionState } from "../types/voice";
@@ -178,7 +177,7 @@ const statusTone = computed(() => {
       <slot name="camera" />
     </div>
 
-    <div class="grid min-h-0 min-w-0 flex-1 gap-2 sm:gap-3 lg:grid-cols-[minmax(0,1.6fr)_minmax(13rem,0.85fr)]">
+    <div class="grid min-h-0 min-w-0 flex-1 gap-2 sm:gap-3">
       <div
         ref="transcriptLog"
         class="flex min-h-0 min-w-0 flex-col space-y-2.5 overflow-y-auto overscroll-contain rounded-lg border border-slate-100 bg-slate-50/80 p-2.5 sm:min-h-[8rem] sm:p-3.5 lg:h-full lg:min-h-[12rem] lg:p-4 short:min-h-0 short:p-2"
@@ -388,7 +387,6 @@ const statusTone = computed(() => {
         </p>
       </article>
       </div>
-      <EvidenceSourcesPanel class="hidden min-h-0 lg:flex" />
     </div>
 
     <div
