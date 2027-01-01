@@ -53,8 +53,10 @@ tunnel. An API that was already running is reused and left alone.
 **Models.** Replies come from our own Qwen3-8B on the Spark. Speech uses
 Whisper on this computer by default; Whisper Base and Kokoro on the Spark can
 be picked in **Advanced settings** when the Spark voice service is running.
+**Response model** (top right) lists the models that passed testing and shows
+which one is running.
 The launcher **does not start or stop model services on the Spark**. They are
-on demand: start one with `../ops/spark-models/manage-qwen.sh start qwen3-8b`
+on demand: start one with `../ops/spark-models/serve-chat-model.sh start qwen3-8b`
 (one model at a time). If no model answers, the app shows a clear
 "not reachable" notice with a **Check again** button, and sends nothing
 anywhere else.

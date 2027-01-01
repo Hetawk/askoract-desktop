@@ -10,6 +10,11 @@ function status(reach8b: boolean, reach32b: boolean): ModelStatus {
     defaultModel: "qwen3-8b",
     externalModelEnabled: false,
     sparkReachable: reach8b || reach32b,
+    tested: "",
+    models: [
+      { id: "qwen3-8b", name: "Qwen3-8B", reachable: reach8b },
+      { id: "qwen3-32b", name: "Qwen3-32B", reachable: reach32b },
+    ],
     reachable: { "qwen3-8b": reach8b, "qwen3-32b": reach32b },
   };
 }

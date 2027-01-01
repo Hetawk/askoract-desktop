@@ -441,6 +441,17 @@ export const zhCN: MessageSchema = {
       },
     },
   },
+  modelPicker: {
+    title: "回复模型",
+    running: "运行中",
+    notStarted: "未启动",
+    defaultTag: "默认",
+    runningNow: "{model} 正在 Spark 上运行。",
+    notStartedNow: "{model} 尚未启动，暂时无法回答。",
+    startHint: "本应用不会启动或停止 Spark 上的模型。如需启动，请在 AskOrAct 文件夹中运行：",
+    checking: "正在检查哪个模型在运行…",
+    tested: "所列模型均通过了格式检查（{date}）。",
+  },
   nav: {
     label: "主导航",
     incoming: "候诊患者",

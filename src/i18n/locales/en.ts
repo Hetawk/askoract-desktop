@@ -443,6 +443,17 @@ export const en = {
       },
     },
   },
+  modelPicker: {
+    title: "Response model",
+    running: "running",
+    notStarted: "not started",
+    defaultTag: "default",
+    runningNow: "{model} is running on the Spark.",
+    notStartedNow: "{model} is not started, so it cannot answer yet.",
+    startHint: "This app never starts or stops Spark models. To start it, run this in the AskOrAct folder:",
+    checking: "Checking which model is running…",
+    tested: "Listed models passed the format check ({date}).",
+  },
   nav: {
     label: "Main navigation",
     incoming: "Incoming patients",

@@ -37,7 +37,7 @@ describe("model preferences", () => {
   });
 
   it("uses the default chat model for unsupported stored values", () => {
-    values.set(CHAT_MODEL_STORAGE_KEY, "unknown");
+    values.set(CHAT_MODEL_STORAGE_KEY, "not a model id!");
 
     expect(readStoredChatModel()).toBe(DEFAULT_CHAT_MODEL);
   });

@@ -3,6 +3,7 @@ import { computed } from "vue";
 import { useI18n } from "vue-i18n";
 import type { ChatModel } from "../services/modelPreferences";
 import {
+  modelName,
   reachableAlternative,
   selectedModelUnreachable,
   type ModelStatus,
@@ -21,12 +22,6 @@ const emit = defineEmits<{
 
 const { t } = useI18n();
 
-const MODEL_LABELS: Record<ChatModel, string> = {
-  "qwen3-8b": "Qwen3-8B",
-  "qwen3-32b": "Qwen3-32B",
-  configured: "",
-};
-
 const visible = computed(() =>
   selectedModelUnreachable(props.chatModel, props.status),
 );
@@ -44,12 +39,12 @@ const alternative = computed(() =>
   >
     <div class="min-w-0 flex-1 basis-64">
       <p class="m-0 text-sm font-bold">
-        {{ t("spark.unreachableTitle", { model: MODEL_LABELS[chatModel] }) }}
+        {{ t("spark.unreachableTitle", { model: modelName(chatModel, status) }) }}
       </p>
       <p class="m-0 mt-0.5 text-xs font-medium leading-5">
         {{
           alternative
-            ? t("spark.alternativeBody", { model: MODEL_LABELS[alternative] })
+            ? t("spark.alternativeBody", { model: modelName(alternative, status) })
             : t("spark.unreachableBody")
         }}
       </p>
@@ -61,7 +56,7 @@ const alternative = computed(() =>
       data-testid="spark-use-alternative"
       @click="emit('useModel', alternative)"
     >
-      {{ t("spark.useModel", { model: MODEL_LABELS[alternative] }) }}
+      {{ t("spark.useModel", { model: modelName(alternative, status) }) }}
     </button>
     <button
       class="min-h-10 rounded-md border border-amber-700 bg-white px-3 text-sm font-bold text-amber-950 hover:bg-amber-100 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber-950 disabled:opacity-60"

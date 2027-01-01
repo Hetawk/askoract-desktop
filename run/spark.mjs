@@ -7,7 +7,6 @@
 import http from "node:http";
 
 export const MODEL_STATUS_URL = "http://127.0.0.1:8765/v1/feedback/models";
-const LABELS = { "qwen3-8b": "Qwen3-8B", "qwen3-32b": "Qwen3-32B" };
 
 function getJson(url, timeoutMs = 6000) {
   return new Promise((resolve) => {
@@ -66,17 +65,19 @@ export function formatSparkReport(payload) {
   ];
   const up = reachableModels(payload);
   if (up.length > 0) {
-    const names = up.map((id) => LABELS[id] ?? id).join(", ");
+    const names = up
+      .map((id) => payload.models.find((item) => item.id === id)?.name ?? id)
+      .join(", ");
     lines.push(`Spark models: ${names} is answering. Replies come from our own model.`);
     if (!up.includes("qwen3-8b")) {
-      lines.push("Spark models: the default (Qwen3-8B) is off; pick the running model in Advanced settings.");
+      lines.push("Spark models: the default (Qwen3-8B) is off; pick the running model under Response model.");
     }
   } else {
     lines.push(
       "Spark models: NOT REACHABLE. The app will open and show this as an error until a model answers.",
       "  1. Check the network/VPN and that `ssh askoract` works without a password prompt.",
       "  2. Models are on demand. If none is running, start one from the askoract folder:",
-      "       ops/spark-models/manage-qwen.sh start qwen3-8b",
+      "       ops/spark-models/serve-chat-model.sh start qwen3-8b",
       "     (one model at a time; ask before switching if someone else is using the Spark).",
       "  3. Press Check again in the app.",
     );

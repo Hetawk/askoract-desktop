@@ -1,16 +1,29 @@
 import type { ChatModel } from "./modelPreferences";
 
-export type SparkChatModel = Exclude<ChatModel, "configured">;
+export interface OfferedModel {
+  id: string;
+  name: string;
+  reachable: boolean;
+}
 
 export interface ModelStatus {
-  defaultModel: SparkChatModel;
+  defaultModel: string;
+  tested: string;
   externalModelEnabled: boolean;
   sparkReachable: boolean;
-  reachable: Record<SparkChatModel, boolean>;
+  models: OfferedModel[];
+  reachable: Record<string, boolean>;
 }
 
 const STATUS_URL = "http://127.0.0.1:8765/v1/feedback/models";
-const SPARK_MODELS: SparkChatModel[] = ["qwen3-8b", "qwen3-32b"];
+const FALLBACK_NAMES: Record<string, string> = {
+  "qwen3-8b": "Qwen3-8B",
+  "qwen3-32b": "Qwen3-32B",
+};
+
+export function modelName(id: string, status: ModelStatus | null): string {
+  return status?.models.find((model) => model.id === id)?.name ?? FALLBACK_NAMES[id] ?? id;
+}
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null;
@@ -21,21 +34,22 @@ export function parseModelStatus(payload: unknown): ModelStatus | null {
   if (!isRecord(payload) || !Array.isArray(payload.models)) {
     return null;
   }
-  const reachable: Record<SparkChatModel, boolean> = {
-    "qwen3-8b": false,
-    "qwen3-32b": false,
-  };
+  const models: OfferedModel[] = [];
   for (const item of payload.models) {
-    if (!isRecord(item)) continue;
-    const id = SPARK_MODELS.find((model) => model === item.id);
-    if (id) {
-      reachable[id] = item.configured === true && item.reachable === true;
-    }
+    if (!isRecord(item) || typeof item.id !== "string") continue;
+    models.push({
+      id: item.id,
+      name: typeof item.name === "string" && item.name ? item.name : item.id,
+      reachable: item.configured === true && item.reachable === true,
+    });
   }
+  const reachable = Object.fromEntries(models.map((model) => [model.id, model.reachable]));
   return {
-    defaultModel: payload.default_model === "qwen3-32b" ? "qwen3-32b" : "qwen3-8b",
+    defaultModel: typeof payload.default_model === "string" ? payload.default_model : "qwen3-8b",
+    tested: typeof payload.tested === "string" ? payload.tested : "",
     externalModelEnabled: payload.external_model_enabled === true,
-    sparkReachable: SPARK_MODELS.some((model) => reachable[model]),
+    sparkReachable: models.some((model) => model.reachable),
+    models,
     reachable,
   };
 }
@@ -63,6 +77,15 @@ export function resolveChatModel(
   if (selected === "configured" && status && !status.externalModelEnabled) {
     return status.defaultModel;
   }
+  // A remembered model that is no longer offered falls back to the default.
+  if (
+    selected !== "configured" &&
+    status &&
+    status.models.length > 0 &&
+    !status.models.some((model) => model.id === selected)
+  ) {
+    return status.defaultModel;
+  }
   return selected;
 }
 
@@ -70,11 +93,11 @@ export function resolveChatModel(
 export function reachableAlternative(
   selected: ChatModel,
   status: ModelStatus | null,
-): SparkChatModel | null {
+): string | null {
   if (!status || selected === "configured" || status.reachable[selected]) {
     return null;
   }
-  return SPARK_MODELS.find((model) => status.reachable[model]) ?? null;
+  return status.models.find((model) => model.reachable)?.id ?? null;
 }
 
 export function selectedModelUnreachable(

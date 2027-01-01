@@ -1,4 +1,6 @@
-export type ChatModel = "qwen3-8b" | "qwen3-32b" | "configured";
+/** A model id from the local API's list, or "configured" for the external endpoint. */
+export type ChatModel = string;
+const MODEL_ID = /^[A-Za-z0-9._-]{1,60}$/;
 export type SpeechInputModel = "whisper-tiny" | "whisper-base-spark";
 /** "auto" = best available engine (see services/speech/engines.ts). */
 export type SpeechOutputEngine = "auto" | "system" | "kokoro-spark";
@@ -44,9 +46,12 @@ function persistStorage(key: string, value: string): void {
 
 export function readStoredChatModel(): ChatModel {
   const value = readStorage(CHAT_MODEL_STORAGE_KEY);
-  return value === "qwen3-32b" || value === "configured"
-    ? value
-    : DEFAULT_CHAT_MODEL;
+  return value && MODEL_ID.test(value) ? value : DEFAULT_CHAT_MODEL;
+}
+
+/** True once the user has picked a model; until then the API's default applies. */
+export function hasStoredChatModel(): boolean {
+  return readStorage(CHAT_MODEL_STORAGE_KEY) !== null;
 }
 
 export function persistChatModel(value: ChatModel): void {

@@ -2,20 +2,16 @@
 import { ref } from "vue";
 import { useI18n } from "vue-i18n";
 import type {
-  ChatModel,
   SpeechInputModel,
   SpeechOutputEngine,
   SparkVoice,
 } from "../services/modelPreferences";
-import type { ModelStatus } from "../services/modelStatus";
 import type { SpeechLanguage } from "../services/speechLanguage";
 
-const props = defineProps<{
+defineProps<{
   autoSpeakEnabled: boolean;
   bargeInEnabled: boolean;
   speechLanguage: SpeechLanguage;
-  chatModel: ChatModel;
-  modelStatus?: ModelStatus | null;
   speechInputModel: SpeechInputModel;
   speechOutputEngine: SpeechOutputEngine;
   /** Engine that speaks now (resolved from the preference); null = none. */
@@ -33,7 +29,6 @@ const emit = defineEmits<{
   "update:autoSpeakEnabled": [value: boolean];
   "update:bargeInEnabled": [value: boolean];
   "update:speechLanguage": [value: SpeechLanguage];
-  "update:chatModel": [value: ChatModel];
   "update:speechInputModel": [value: SpeechInputModel];
   "update:speechOutputEngine": [value: SpeechOutputEngine];
   "update:speechOutputVoice": [value: string];
@@ -42,11 +37,6 @@ const emit = defineEmits<{
 
 const { t } = useI18n();
 const open = ref(false);
-
-function sparkModelLabel(model: "qwen3-8b" | "qwen3-32b", name: string): string {
-  const offline = props.modelStatus && !props.modelStatus.reachable[model];
-  return offline ? t("advanced.sparkModelOffline", { model: name }) : `${name} · Spark`;
-}
 </script>
 
 <template>
@@ -152,34 +142,6 @@ function sparkModelLabel(model: "qwen3-8b" | "qwen3-32b", name: string): string 
           </button>
         </div>
       </div>
-
-      <label class="block text-sm text-slate-800">
-        <span class="font-bold">{{ t("advanced.chatModel") }}</span>
-        <span class="mt-0.5 block text-xs font-medium text-slate-500">
-          {{ t("advanced.chatModelHint") }}
-        </span>
-        <select
-          class="mt-2 min-h-10 w-full rounded-md border border-slate-300 bg-white px-2.5 text-sm focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-cyan-800"
-          data-testid="chat-model"
-          :value="chatModel"
-          @change="
-            emit(
-              'update:chatModel',
-              ($event.target as HTMLSelectElement).value as ChatModel,
-            )
-          "
-        >
-          <option value="qwen3-8b">{{ sparkModelLabel("qwen3-8b", "Qwen3-8B") }}</option>
-          <option value="qwen3-32b">{{ sparkModelLabel("qwen3-32b", "Qwen3-32B") }}</option>
-          <option
-            v-if="modelStatus?.externalModelEnabled || chatModel === 'configured'"
-            value="configured"
-            data-testid="chat-model-external"
-          >
-            {{ t("advanced.configuredChatModel") }}
-          </option>
-        </select>
-      </label>
 
       <label class="block text-sm text-slate-800">
         <span class="font-bold">{{ t("advanced.speechInputModel") }}</span>

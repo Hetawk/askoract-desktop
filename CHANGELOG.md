@@ -7,6 +7,10 @@ language.
 
 ## Unreleased
 
+- **Model picker.** "Response model" lists the models that passed testing,
+  shows which one is running, and says how to start one that is not. The app
+  never starts or stops a model. Qwen3-8B stays the default.
+
 - **Our own models by default.** Replies always come from the Qwen models on
   the Spark unless an external endpoint is switched on with
   `ASKORACT_ALLOW_EXTERNAL_MODEL=1`. The external option is hidden otherwise.

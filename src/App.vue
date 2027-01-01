@@ -21,6 +21,7 @@ import {
   type AppView,
 } from "./services/shellPrefs";
 import { groupTurnsIntoSessions } from "./services/sessions";
+import ModelPicker from "./components/ModelPicker.vue";
 import CapturedPicturePanel from "./components/CapturedPicturePanel.vue";
 import { usePictureCapture } from "./composables/usePictureCapture";
 import FeedbackErrorNotice from "./components/FeedbackErrorNotice.vue";
@@ -120,6 +121,7 @@ import {
   persistSpeechOutputEngine,
   persistSpeechOutputVoice,
   persistSystemSpeechVoice,
+  hasStoredChatModel,
   readStoredChatModel,
   readStoredSpeechInputModel,
   readStoredSpeechOutputEngine,
@@ -1046,6 +1048,10 @@ async function refreshChatModelStatus() {
   }
   modelStatus.value = status;
   modelStatusChecking.value = false;
+  // Until the user picks one, follow the default the API reports (from test results).
+  if (status && !hasStoredChatModel()) {
+    chatModel.value = status.defaultModel;
+  }
   const resolved = resolveChatModel(chatModel.value, status);
   if (resolved !== chatModel.value) {
     setChatModel(resolved);
@@ -2189,6 +2195,13 @@ function stopSpeaking(opts: { resumeWake?: boolean } = {}) {
           :aria-label="t('app.controlsAria')"
           data-testid="right-rail"
         >
+          <ModelPicker
+            class="shrink-0"
+            :chat-model="chatModel"
+            :model-status="modelStatus"
+            @update:chat-model="setChatModel"
+          />
+
           <div class="shrink-0">
             <VoicePanel
               :state="state"
@@ -2234,8 +2247,6 @@ function stopSpeaking(opts: { resumeWake?: boolean } = {}) {
             :auto-speak-enabled="autoSpeakEnabled"
             :barge-in-enabled="bargeInEnabled"
             :speech-language="speechLanguage"
-            :chat-model="chatModel"
-            :model-status="modelStatus"
             :speech-input-model="speechInputModel"
             :speech-output-engine="speechOutputEngine"
             :active-speech-engine="currentSpeechEngine()"
@@ -2249,7 +2260,6 @@ function stopSpeaking(opts: { resumeWake?: boolean } = {}) {
             @update:auto-speak-enabled="setAutoSpeakEnabled"
             @update:barge-in-enabled="setBargeInEnabled"
             @update:speech-language="setSpeechLanguage"
-            @update:chat-model="setChatModel"
             @update:speech-input-model="setSpeechInputModel"
             @update:speech-output-engine="setSpeechOutputEngine"
             @update:speech-output-voice="setSpeechOutputVoice"

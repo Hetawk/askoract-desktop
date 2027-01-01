@@ -65,6 +65,13 @@ describe("modelStatus", () => {
     expect(resolveChatModel("qwen3-32b", off)).toBe("qwen3-32b");
   });
 
+  it("drops a remembered model that is no longer offered", () => {
+    const status = parseModelStatus(payload(true, false));
+    expect(resolveChatModel("yi-1.5-9b", status)).toBe("qwen3-8b");
+    expect(resolveChatModel("qwen3-32b", status)).toBe("qwen3-32b");
+    expect(resolveChatModel("yi-1.5-9b", null)).toBe("yi-1.5-9b");
+  });
+
   it("flags an unreachable selection and offers a model that answers", () => {
     const status = parseModelStatus(payload(true, false));
     expect(selectedModelUnreachable("qwen3-32b", status)).toBe(true);

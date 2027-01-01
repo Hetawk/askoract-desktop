@@ -19,7 +19,7 @@ const rootDir = path.join("/tmp", "desktop");
 const status = (reach8b, reach32b = false, external = false) => ({
   external_model_enabled: external,
   models: [
-    { id: "qwen3-8b", configured: true, reachable: reach8b },
+    { id: "qwen3-8b", name: "Qwen3-8B", configured: true, reachable: reach8b },
     { id: "qwen3-32b", configured: true, reachable: reach32b },
   ],
 });
@@ -115,7 +115,7 @@ describe("launcher Spark report", () => {
   it("reports a clear error with next steps when the Spark is down", () => {
     const text = formatSparkReport(status(false)).join("\n");
     expect(text).toContain("NOT REACHABLE");
-    expect(text).toContain("manage-qwen.sh start qwen3-8b");
+    expect(text).toContain("serve-chat-model.sh start qwen3-8b");
     expect(formatSparkReport(status(true)).join("\n")).toContain("Qwen3-8B is answering");
   });
 
